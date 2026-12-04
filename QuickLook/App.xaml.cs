@@ -255,8 +255,12 @@ public partial class App : Application
         // https://github.com/QL-Win/QuickLook/issues/2079
         SessionEnding += OnSessionEnding;
 
-        // Initialize MessageBox patching
-        MessageBoxPatcher.Initialize();
+        // Initialize MessageBox patching.
+        // Harmony patching costs ~330ms (library JIT + IL rewriting) and only needs
+        // to be in place before a MessageBox is shown — which never happens during
+        // startup — so run it off the UI thread instead of blocking startup (and the
+        // first queued preview) on it.
+        _ = Task.Run(MessageBoxPatcher.Initialize);
 
         CheckUpdate();
 

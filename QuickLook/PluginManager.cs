@@ -20,7 +20,6 @@ using QuickLook.Common.Helpers;
 using QuickLook.Common.Plugin;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -57,23 +56,14 @@ public sealed class PluginManager
         var matched = GetInstance()
             .LoadedPlugins.FirstOrDefault(plugin =>
             {
-                var can = false;
                 try
                 {
-                    var timer = new Stopwatch();
-                    timer.Start();
-
-                    can = plugin.CanHandle(path);
-
-                    timer.Stop();
-                    Debug.WriteLine($"{plugin.GetType()}: {can}, {timer.ElapsedMilliseconds}ms");
+                    return plugin.CanHandle(path);
                 }
                 catch (Exception)
                 {
-                    // ignored
+                    return false;
                 }
-
-                return can;
             });
 
         return (matched ?? DefaultPlugin).GetType().CreateInstance<IViewer>();
