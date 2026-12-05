@@ -66,12 +66,18 @@ public partial class ViewerWindow
         Close();
     }
 
+    internal bool IsFullscreen => _isFullscreen;
+
     internal void ToggleFullscreen()
     {
         if (_isFullscreen)
         {
             // Exit fullscreen
             _isFullscreen = false;
+            ContextObject.IsFullScreen = false;
+
+            // Current (fullscreen) width, to compute the zoom-out ratio back to the windowed size.
+            var fsWidth = ActualWidth;
 
             // Restore window properties
             WindowStyle = _preFullscreenWindowStyle;
@@ -94,13 +100,22 @@ public partial class ViewerWindow
                 chrome.ResizeBorderThickness = _preFullscreenResizeBorderThickness;
             }
 
-            // Restore rounded corners on Windows 11
-            WindowHelper.SetWindowCorner(this, Dwmapi.WindowCornerStyle.Round);
+            // Restore our own (larger) region-rounded bevel.
+            ApplyWindowBevel();
+
+            // Restore windowed chrome: inset content for the toolbar again, round the inner
+            // corners, bring back the acrylic window background, and stop the toolbar fading.
+            ApplyFullscreenLayout(false);
+
+            // Zoom the content out from the fullscreen size down to the windowed size.
+            var exitRatio = _preFullscreenBounds.Width > 0d ? fsWidth / _preFullscreenBounds.Width : 1d;
+            AnimateFullscreenZoom(exitRatio);
         }
         else
         {
             // Enter fullscreen
             _isFullscreen = true;
+            ContextObject.IsFullScreen = true;
 
             // Save current window properties before any changes
             _preFullscreenWindowState = WindowState;
@@ -135,6 +150,8 @@ public partial class ViewerWindow
                 _preFullscreenResizeBorderThickness = chrome.ResizeBorderThickness;
                 chrome.CaptionHeight = 0d;
                 chrome.ResizeBorderThickness = new Thickness(0d);
+                // Square corners in fullscreen so the region rounding doesn't clip screen edges.
+                chrome.CornerRadius = new CornerRadius(0d);
             }
 
             // Hide window chrome for true fullscreen
@@ -150,6 +167,14 @@ public partial class ViewerWindow
 
             // Remove rounded corners on Windows 11 for true fullscreen
             WindowHelper.SetWindowCorner(this, Dwmapi.WindowCornerStyle.DoNotRound);
+
+            // Black backdrop, edge-to-edge content (no insets or inner rounding), and auto-fading
+            // close/fullscreen buttons — only while fullscreen.
+            ApplyFullscreenLayout(true);
+
+            // Zoom the content up from the old windowed size to fill the screen.
+            var enterRatio = dipWidth > 0d ? _preFullscreenBounds.Width / dipWidth : 1d;
+            AnimateFullscreenZoom(enterRatio);
         }
     }
 
@@ -225,9 +250,19 @@ public partial class ViewerWindow
 
     private Rect ResizeAndCentreNewWindow(Size size)
     {
-        var desktopRect = WindowHelper.GetCurrentDesktopRectInPixel();
         var scale = DisplayDeviceHelper.GetCurrentScaleFactor();
         var pxSize = new Size(scale.Horizontal * size.Width, scale.Vertical * size.Height);
+
+        // The monitor we're previewing from: the one holding the window that currently has
+        // focus (the Explorer/desktop window the user triggered the preview from).
+        var desktopRect = WindowHelper.GetCurrentDesktopRectInPixel();
+
+        // Reopen where the user last left the window — but only when that spot sits on the
+        // monitor we're previewing from. If they've moved to another screen, the preview
+        // follows them there (centred) instead of reappearing on the old monitor.
+        if (TryGetSavedWindowLocation(pxSize, out var savedLocation)
+            && IsOnMonitor(savedLocation, pxSize, desktopRect))
+            return new Rect(savedLocation, size);
 
         var pxLocation = new Point(
             desktopRect.X + (desktopRect.Width - pxSize.Width) / 2,
@@ -235,6 +270,71 @@ public partial class ViewerWindow
 
         // Return absolute location and relative size
         return new Rect(pxLocation, size);
+    }
+
+    /// <summary>
+    /// True when the window (given its top-left and pixel size) is centred on the supplied
+    /// monitor rect — used to decide whether a remembered position belongs to the monitor
+    /// the preview is being triggered from.
+    /// </summary>
+    private static bool IsOnMonitor(Point location, Size pxSize, Rect monitor)
+    {
+        var centre = new Point(location.X + pxSize.Width / 2, location.Y + pxSize.Height / 2);
+        return monitor.Contains(centre);
+    }
+
+    // Keys for the remembered window position (top-left, in screen pixels).
+    private const string LastWindowLeftKey = "LastWindowLeft";
+    private const string LastWindowTopKey = "LastWindowTop";
+
+    /// <summary>
+    /// Persists the window's current top-left corner so the next preview opens in the
+    /// same place. Skipped while fullscreen/maximized so we never store that rect.
+    /// </summary>
+    internal void SaveWindowPosition()
+    {
+        if (IsFullscreen || WindowState != WindowState.Normal)
+            return;
+
+        try
+        {
+            var rect = this.GetWindowRectInPixel();
+            SettingHelper.Set(LastWindowLeftKey, (int)Math.Round(rect.Left), "QuickLook");
+            SettingHelper.Set(LastWindowTopKey, (int)Math.Round(rect.Top), "QuickLook");
+        }
+        catch (Exception e)
+        {
+            Debug.WriteLine(e);
+        }
+    }
+
+    /// <summary>
+    /// Returns the saved top-left (in pixels), nudged fully on-screen for the given
+    /// window size. Returns false when nothing is saved or it no longer fits any monitor.
+    /// </summary>
+    private bool TryGetSavedWindowLocation(Size pxSize, out Point location)
+    {
+        location = default;
+
+        var left = SettingHelper.Get(LastWindowLeftKey, int.MinValue, "QuickLook");
+        var top = SettingHelper.Get(LastWindowTopKey, int.MinValue, "QuickLook");
+        if (left == int.MinValue || top == int.MinValue)
+            return false;
+
+        var vs = System.Windows.Forms.SystemInformation.VirtualScreen;
+        var candidate = new Rect(left, top, pxSize.Width, pxSize.Height);
+        var overlap = Rect.Intersect(candidate, new Rect(vs.Left, vs.Top, vs.Width, vs.Height));
+
+        // Require a meaningful overlap so a stale position (e.g. a disconnected monitor)
+        // can't open the window off-screen.
+        if (overlap.IsEmpty || overlap.Width < 100 || overlap.Height < 60)
+            return false;
+
+        // Clamp so the whole window is reachable on the virtual desktop.
+        var x = Math.Max(vs.Left, Math.Min(left, vs.Right - (int)pxSize.Width));
+        var y = Math.Max(vs.Top, Math.Min(top, vs.Bottom - (int)pxSize.Height));
+        location = new Point(x, y);
+        return true;
     }
 
     internal void UnloadPlugin()
@@ -310,9 +410,19 @@ public partial class ViewerWindow
         // Revert UI changes
         ContextObject.IsBusy = true;
 
+        // Reserve exactly the chrome that actually surrounds the plugin content: the top
+        // toolbar plus the inset contentClip applies around it. The old formula reserved the
+        // now-collapsed caption bar (32px) on top and nothing for the inset, so the content
+        // area came out a different shape than PreferredSize and the slack piled up as extra
+        // padding below the image. Reserving the real toolbar height + the clip margins makes
+        // the content area equal PreferredSize, keeping the inset uniform on every side.
+        var clip = contentClip.Margin;
+        var topChrome = ContextObject.TitlebarOverlap ? 0 : toolBar.Height;
+
         var newHeight = ContextObject.PreferredSize.Height + BorderThickness.Top + BorderThickness.Bottom +
-                        (ContextObject.TitlebarOverlap ? 0 : windowCaptionContainer.Height);
-        var newWidth = ContextObject.PreferredSize.Width + BorderThickness.Left + BorderThickness.Right;
+                        topChrome + clip.Top + clip.Bottom;
+        var newWidth = ContextObject.PreferredSize.Width + BorderThickness.Left + BorderThickness.Right +
+                       clip.Left + clip.Right;
 
         var newSize = new Size(newWidth, newHeight);
         // If use has adjusted the window size, keep it
@@ -509,6 +619,7 @@ public partial class ViewerWindow
 
     protected override void OnClosing(CancelEventArgs e)
     {
+        SaveWindowPosition();
         UnloadPlugin();
         busyDecorator.Dispose();
 

@@ -5,7 +5,7 @@
              xmlns:local="clr-namespace:QuickLook.Plugin.PEViewer"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              Height="192"
-             FontSize="14"
+             FontSize="11"
              UseLayoutRounding="True"
              mc:Ignorable="d">
     <Grid>
@@ -68,11 +68,11 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="0"
-                           MaxHeight="60"
+                           MaxHeight="42"
                            Padding="3"
-                           FontSize="19"
-                           FontWeight="SemiBold"
-                           LineHeight="25"
+                           FontSize="13"
+                           FontWeight="Normal"
+                           LineHeight="17"
                            TextTrimming="CharacterEllipsis"
                            TextWrapping="Wrap">
                     <TextBlock.Inlines>
@@ -80,14 +80,14 @@
                         <InlineUIContainer>
                             <local:FluentBorder x:Name="architectureContainer"
                                                 Background="#0067C0"
-                                                CornerRadius="5"
+                                                CornerRadius="4"
                                                 Visibility="Collapsed">
                                 <TextBlock x:Name="architecture"
-                                           Height="20"
-                                           Padding="6,0,6,0"
+                                           Height="15"
+                                           Padding="4,0,4,0"
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center"
-                                           FontSize="15"
+                                           FontSize="10"
                                            Foreground="White" />
                             </local:FluentBorder>
                         </InlineUIContainer>

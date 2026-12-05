@@ -13,8 +13,11 @@
         <ResourceDictionary>
             <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
             <local:TimeTickToShortStringConverter x:Key="TimeTickToShortStringConverter" />
+            <local:RemainingTimeConverter x:Key="RemainingTimeConverter" />
             <local:VolumeToIconConverter x:Key="VolumeToIconConverter" />
             <local:CoverArtConverter x:Key="CoverArtConverter" />
+            <local:HalfWidthWithMinConverter x:Key="HalfWidthWithMinConverter" />
+            <local:FullScreenToVolumeMarginConverter x:Key="FullScreenToVolumeMarginConverter" />
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="Styles.xaml" />
             </ResourceDictionary.MergedDictionaries>
@@ -23,7 +26,7 @@
     <Grid MouseLeftButtonDown="Panel_MouseLeftButtonDown">
         <mediakit:MediaUriElement x:Name="mediaElement" />
         <Grid x:Name="coverArtPersenter"
-              Background="{StaticResource MainWindowBackground}"
+              Background="Transparent"
               ClipToBounds="True">
             <Grid.Style>
                 <Style TargetType="Grid">
@@ -39,20 +42,6 @@
                 <ColumnDefinition Width="4*" />
                 <ColumnDefinition Width="6*" />
             </Grid.ColumnDefinitions>
-            <Rectangle Grid.Column="0"
-                       Grid.ColumnSpan="2"
-                       Margin="-50">
-                <Rectangle.Effect>
-                    <BlurEffect Radius="100" />
-                </Rectangle.Effect>
-                <Rectangle.Fill>
-                    <ImageBrush ImageSource="{Binding ElementName=viewerPanel, Path=CoverArt}" Stretch="UniformToFill" />
-                </Rectangle.Fill>
-            </Rectangle>
-            <Rectangle Grid.Column="0"
-                       Grid.ColumnSpan="2"
-                       Fill="{DynamicResource MainWindowBackground}"
-                       Opacity="0.6" />
             <Image x:Name="imageCoverArt"
                    Grid.Column="0"
                    Margin="20,40,20,40"
@@ -64,62 +53,53 @@
                                       Color="#FF898989" />
                 </Image.Effect>
             </Image>
-            <Grid Grid.Column="1">
-                <Grid.Effect>
-                    <DropShadowEffect BlurRadius="2"
-                                      Opacity="0.7"
+            <StackPanel Grid.Column="1"
+                        Margin="0,0,16,0"
+                        VerticalAlignment="Center">
+                <StackPanel.Effect>
+                    <DropShadowEffect BlurRadius="8"
+                                      Opacity="0.5"
                                       ShadowDepth="0"
-                                      Color="#B2FFFFFF" />
-                </Grid.Effect>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="70" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="10" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
+                                      Color="#000000" />
+                </StackPanel.Effect>
+                <!--  The filename is already shown in the window's top bar, so the title stays
+                      hidden here. The element is kept because the code-behind assigns its text.  -->
                 <TextBlock x:Name="metaTitle"
-                           Grid.Row="1"
-                           MaxHeight="80"
-                           Padding="3"
                            FontSize="22"
-                           LineHeight="28"
                            TextTrimming="CharacterEllipsis"
-                           TextWrapping="Wrap" />
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed" />
                 <TextBlock x:Name="metaArtists"
-                           Grid.Row="3"
                            Padding="3"
                            FontSize="14"
                            Foreground="{DynamicResource WindowTextForeground}"
                            TextTrimming="CharacterEllipsis" />
                 <TextBlock x:Name="metaAlbum"
-                           Grid.Row="4"
                            Padding="3"
                            FontSize="14"
                            Foreground="{DynamicResource WindowTextForeground}"
                            TextTrimming="CharacterEllipsis" />
-                <TextBlock x:Name="metaLength"
-                           Grid.Row="5"
-                           Padding="3"
+                <TextBlock Padding="3"
                            FontSize="14"
                            Foreground="{DynamicResource WindowTextForeground}"
-                           Text="{Binding ElementName=mediaElement, Path=MediaDuration, Converter={StaticResource TimeTickToShortStringConverter}}"
-                           TextTrimming="CharacterEllipsis" />
+                           TextTrimming="CharacterEllipsis">
+                    <Run FontWeight="Normal" Text="Time: " />
+                    <Run x:Name="metaDurationValue"
+                         FontWeight="Bold"
+                         Text="{Binding ElementName=mediaElement, Path=MediaDuration, Converter={StaticResource TimeTickToShortStringConverter}, Mode=OneWay}" />
+                </TextBlock>
                 <TextBlock x:Name="metaLyric"
-                           Grid.Row="6"
-                           Margin="0,0,8,0"
+                           Margin="0,8,8,0"
                            Padding="3"
                            FontSize="14"
                            Foreground="{DynamicResource WindowTextForeground}"
                            TextWrapping="Wrap"
                            Visibility="Collapsed" />
-            </Grid>
+            </StackPanel>
         </Grid>
 
         <Grid x:Name="videoControlContainer"
-              Height="32"
+              Height="Auto"
               HorizontalAlignment="Stretch"
               VerticalAlignment="Bottom">
             <Grid.Style>
@@ -165,110 +145,281 @@
                     </Style>
                 </glassLayer:GlassLayer.Style>
             </glassLayer:GlassLayer>-->
-            <DockPanel Margin="8,0,8,0">
-                <Button x:Name="buttonPlayPause"
-                        DockPanel.Dock="Left"
-                        ToolTip="Play/Pause">
-                    <Button.Style>
-                        <Style BasedOn="{StaticResource ControlButtonStyle}" TargetType="Button">
-                            <Setter Property="Content" Value="&#xE769;" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsPlaying, ElementName=viewerPanel}" Value="False">
-                                    <Setter Property="Content" Value="&#xE768;" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                </Button>
-                <Button x:Name="buttonLoop"
-                        DockPanel.Dock="Left"
-                        ToolTip="Loop">
-                    <Button.Style>
-                        <Style BasedOn="{StaticResource ControlButtonStyle}" TargetType="Button">
-                            <Setter Property="Content" Value="&#xE8D8;" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding ShouldLoop, ElementName=viewerPanel}" Value="True">
-                                    <Setter Property="Content" Value="&#xE777;" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                </Button>
-                <Button x:Name="buttonHardwareAcceleration"
-                        DockPanel.Dock="Left"
-                        Style="{StaticResource HardwareAccelerationButtonStyle}"
-                        ToolTip="Hardware/Software Decoding"
-                        Visibility="{Binding HasVideo, ElementName=viewerPanel, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <TextBlock VerticalAlignment="Center">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="Text" Value="S/W" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding UseHardwareAcceleration, ElementName=viewerPanel}" Value="True">
-                                        <Setter Property="Text" Value="H/W" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                </Button>
+            <!--  Darker pill: transport on the left, times flanking a thick pill progress bar.
+                  A 1px top-light/bottom-dark gradient border gives it a subtle raised bevel.
+                  Width tracks half the window width (centered), with a minimum so it never
+                  crunches on a small window.  -->
+            <Border Margin="0,0,0,10"
+                    Padding="6,3"
+                    HorizontalAlignment="Center"
+                    Background="#B3383838"
+                    BorderThickness="1"
+                    CornerRadius="19"
+                    Width="{Binding ElementName=videoControlContainer, Path=ActualWidth, Converter={StaticResource HalfWidthWithMinConverter}, ConverterParameter=400}">
+                <Border.BorderBrush>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Offset="0" Color="#38FFFFFF" />
+                        <GradientStop Offset="0.5" Color="#0FFFFFFF" />
+                        <GradientStop Offset="1" Color="#28000000" />
+                    </LinearGradientBrush>
+                </Border.BorderBrush>
+                <DockPanel LastChildFill="True">
+                    <Button x:Name="buttonSkipBack"
+                            DockPanel.Dock="Left"
+                            Style="{StaticResource MediaControlButtonStyle}">
+                        <Grid Width="18" Height="18">
+                            <!--  Lucide RotateCcw (stroke), "15" centered inside the loop.  -->
+                            <Viewbox Width="18" Height="18">
+                                <Canvas Width="24" Height="24">
+                                    <Path Data="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round"
+                                          StrokeStartLineCap="Round"
+                                          StrokeThickness="2" />
+                                    <Path Data="M3 3v5h5"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round"
+                                          StrokeStartLineCap="Round"
+                                          StrokeThickness="2" />
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock Margin="0,1,0,0"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       FontFamily="{Binding ElementName=viewerPanel, Path=FontFamily}"
+                                       FontSize="7"
+                                       Text="15" />
+                        </Grid>
+                    </Button>
+                    <Button x:Name="buttonPlayPause"
+                            Width="34"
+                            DockPanel.Dock="Left"
+                            Style="{StaticResource MediaControlButtonStyle}">
+                        <Grid Width="16" Height="16">
+                            <!--  Pause: two solid rounded bars (shown while playing).  -->
+                            <StackPanel HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Orientation="Horizontal">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsPlaying, ElementName=viewerPanel}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <Rectangle Width="4.5"
+                                           Height="15"
+                                           Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                           RadiusX="1.5"
+                                           RadiusY="1.5" />
+                                <Rectangle Width="4.5"
+                                           Height="15"
+                                           Margin="3.5,0,0,0"
+                                           Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                           RadiusX="1.5"
+                                           RadiusY="1.5" />
+                            </StackPanel>
+                            <!--  Play: solid triangle (shown while paused).  -->
+                            <Path Margin="2,0,0,0"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  Data="M 0,0 L 13,8 L 0,16 Z"
+                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
+                                <Path.Style>
+                                    <Style TargetType="Path">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsPlaying, ElementName=viewerPanel}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                        </Grid>
+                    </Button>
+                    <Button x:Name="buttonSkipForward"
+                            DockPanel.Dock="Left"
+                            Style="{StaticResource MediaControlButtonStyle}">
+                        <Grid Width="18" Height="18">
+                            <!--  Lucide RotateCw (stroke), "15" centered inside the loop.  -->
+                            <Viewbox Width="18" Height="18">
+                                <Canvas Width="24" Height="24">
+                                    <Path Data="M21 12a9 9 0 1 1-9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round"
+                                          StrokeStartLineCap="Round"
+                                          StrokeThickness="2" />
+                                    <Path Data="M21 3v5h-5"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round"
+                                          StrokeStartLineCap="Round"
+                                          StrokeThickness="2" />
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock Margin="0,1,0,0"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       FontFamily="{Binding ElementName=viewerPanel, Path=FontFamily}"
+                                       FontSize="7"
+                                       Text="15" />
+                        </Grid>
+                    </Button>
+                    <Button x:Name="buttonLoop"
+                            DockPanel.Dock="Right"
+                            Style="{StaticResource MediaControlButtonStyle}">
+                        <Grid Width="18" Height="18">
+                            <!--  Lucide Repeat — shown while loop is ON.  -->
+                            <Viewbox Width="18" Height="18">
+                                <Viewbox.Style>
+                                    <Style TargetType="Viewbox">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ShouldLoop, ElementName=viewerPanel}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Viewbox.Style>
+                                <Canvas Width="24" Height="24">
+                                    <Path Data="M17 2l4 4-4 4" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeEndLineCap="Round" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeThickness="2" />
+                                    <Path Data="M3 11v-1a4 4 0 0 1 4-4h14" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeEndLineCap="Round" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeThickness="2" />
+                                    <Path Data="M7 22l-4-4 4-4" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeEndLineCap="Round" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeThickness="2" />
+                                    <Path Data="M21 13v1a4 4 0 0 1-4 4H3" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeEndLineCap="Round" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeThickness="2" />
+                                </Canvas>
+                            </Viewbox>
+                            <!--  Lucide Repeat with a slash — shown while loop is OFF (RepeatOff).  -->
+                            <Viewbox Width="18" Height="18">
+                                <Viewbox.Style>
+                                    <Style TargetType="Viewbox">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ShouldLoop, ElementName=viewerPanel}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Viewbox.Style>
+                                <Canvas Width="24" Height="24">
+                                    <Path Data="M17 2l4 4-4 4" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeEndLineCap="Round" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeThickness="2" />
+                                    <Path Data="M3 11v-1a4 4 0 0 1 4-4h14" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeEndLineCap="Round" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeThickness="2" />
+                                    <Path Data="M7 22l-4-4 4-4" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeEndLineCap="Round" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeThickness="2" />
+                                    <Path Data="M21 13v1a4 4 0 0 1-4 4H3" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeEndLineCap="Round" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeThickness="2" />
+                                    <Path Data="M4 3L20 21" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeEndLineCap="Round" StrokeStartLineCap="Round" StrokeThickness="2" />
+                                </Canvas>
+                            </Viewbox>
+                        </Grid>
+                    </Button>
+                    <!--  Right-side total / remaining time — click to toggle (Spotify-style).  -->
+                    <Button x:Name="buttonTotalTime"
+                            Width="Auto"
+                            MinWidth="40"
+                            DockPanel.Dock="Right"
+                            Style="{StaticResource MediaControlButtonStyle}"
+                            Tag="Length">
+                        <Grid>
+                            <TextBlock x:Name="textTotalDuration"
+                                       FontFamily="Segoe UI"
+                                       FontSize="11"
+                                       Foreground="#C8FFFFFF"
+                                       Text="{Binding ElementName=mediaElement, Path=MediaDuration, Converter={StaticResource TimeTickToShortStringConverter}}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ElementName=buttonTotalTime, Path=Tag}" Value="Length">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock x:Name="textRemaining"
+                                       FontFamily="Segoe UI"
+                                       FontSize="11"
+                                       Foreground="#C8FFFFFF">
+                                <TextBlock.Text>
+                                    <MultiBinding Converter="{StaticResource RemainingTimeConverter}">
+                                        <Binding ElementName="mediaElement" Path="MediaDuration" />
+                                        <Binding ElementName="mediaElement" Path="MediaPosition" />
+                                    </MultiBinding>
+                                </TextBlock.Text>
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ElementName=buttonTotalTime, Path=Tag}" Value="Remaining">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </Button>
+                    <!--  Current elapsed time, left of the moving bar (not bold).  -->
+                    <TextBlock x:Name="textCurrentTime"
+                               Margin="8,0,6,0"
+                               DockPanel.Dock="Left"
+                               VerticalAlignment="Center"
+                               FontSize="11"
+                               Foreground="#C8FFFFFF"
+                               Text="{Binding ElementName=mediaElement, Path=MediaPosition, Converter={StaticResource TimeTickToShortStringConverter}}" />
+                    <Slider x:Name="sliderProgress"
+                            Margin="4,0,8,0"
+                            VerticalAlignment="Center"
+                            Delay="1"
+                            LargeChange="1"
+                            Maximum="{Binding ElementName=mediaElement, Path=MediaDuration}"
+                            SmallChange="1"
+                            Style="{StaticResource PillPositionSliderStyle}"
+                            Value="{Binding MediaPosition, ElementName=mediaElement}" />
+                </DockPanel>
+            </Border>
+        </Grid>
+        <!--  Volume: a pill in the top-right corner with the icon + a matching pill slider.  -->
+        <!--  Opacity mirrors videoControlContainer so the volume pill fades in/out with the playbar.  -->
+        <Border Padding="6,2"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                Background="#B3383838"
+                BorderThickness="1"
+                CornerRadius="14"
+                Margin="{Binding ElementName=viewerPanel, Path=Context.IsFullScreen, Converter={StaticResource FullScreenToVolumeMarginConverter}}"
+                Opacity="{Binding ElementName=videoControlContainer, Path=Opacity}">
+            <Border.BorderBrush>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Offset="0" Color="#38FFFFFF" />
+                    <GradientStop Offset="0.5" Color="#0FFFFFFF" />
+                    <GradientStop Offset="1" Color="#28000000" />
+                </LinearGradientBrush>
+            </Border.BorderBrush>
+            <StackPanel Orientation="Horizontal">
+                <Slider x:Name="sliderVolume"
+                        Width="78"
+                        Margin="4,0,2,0"
+                        VerticalAlignment="Center"
+                        Maximum="1"
+                        Style="{StaticResource PillPositionSliderStyle}"
+                        Value="{Binding ElementName=viewerPanel, Path=LinearVolume}" />
                 <Button x:Name="buttonMute"
-                        DockPanel.Dock="Right"
-                        ToolTip="Volume">
+                        Width="24"
+                        Height="24"
+                        VerticalAlignment="Center">
                     <Button.Style>
-                        <Style BasedOn="{StaticResource ControlButtonStyle}" TargetType="Button">
+                        <Style BasedOn="{StaticResource MediaControlButtonStyle}" TargetType="Button">
                             <Setter Property="Content" Value="{Binding ElementName=viewerPanel, Path=LinearVolume, Converter={StaticResource VolumeToIconConverter}}" />
                         </Style>
                     </Button.Style>
                 </Button>
-                <Button x:Name="buttonTime"
-                        Width="NaN"
-                        MinWidth="37"
-                        DockPanel.Dock="Right"
-                        Style="{StaticResource ControlButtonStyle}"
-                        Tag="Time"
-                        ToolTip="Time Elapsed/Remaining">
-                    <TextBlock VerticalAlignment="Center"
-                               FontFamily="{Binding ElementName=viewerPanel, Path=FontFamily}"
-                               FontSize="11"
-                               Foreground="{DynamicResource CaptionButtonIconForeground}">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding ElementName=buttonTime, Path=Tag}" Value="Time">
-                                        <Setter Property="Text" Value="{Binding ElementName=mediaElement, Path=MediaPosition, Converter={StaticResource TimeTickToShortStringConverter}}" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding ElementName=buttonTime, Path=Tag}" Value="Length">
-                                        <Setter Property="Text" Value="{Binding ElementName=mediaElement, Path=MediaDuration, Converter={StaticResource TimeTickToShortStringConverter}}" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                </Button>
-                <Slider x:Name="sliderProgress"
-                        Delay="1"
-                        LargeChange="1"
-                        Maximum="{Binding ElementName=mediaElement, Path=MediaDuration}"
-                        SmallChange="1"
-                        Style="{StaticResource PositionSliderStyle}"
-                        Value="{Binding MediaPosition, ElementName=mediaElement}" />
-            </DockPanel>
-        </Grid>
-        <Grid x:Name="volumeSliderLayer"
-              Background="Transparent"
-              Visibility="Collapsed">
-            <Grid Width="130"
-                  Height="32"
-                  Margin="0,0,0,32"
-                  HorizontalAlignment="Right"
-                  VerticalAlignment="Bottom"
-                  Background="{DynamicResource CaptionButtonHoverBackground}">
-                <Slider Width="110"
-                        Maximum="1"
-                        Style="{StaticResource CustomSliderStyle}"
-                        Value="{Binding ElementName=viewerPanel, Path=LinearVolume}" />
-            </Grid>
-        </Grid>
+            </StackPanel>
+        </Border>
     </Grid>
 </UserControl>

@@ -85,7 +85,7 @@ public sealed class Plugin : IViewer
                 _ip.DoZoomToFit();
             });
             context.IsBusy = false;
-            context.Title = $"{bitmap.PixelWidth}x{bitmap.PixelHeight}: {Path.GetFileName(path)}";
+            context.Title = Path.GetFileName(path);
         });
 
         context.ViewerContent = _ip;

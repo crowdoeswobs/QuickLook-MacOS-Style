@@ -24,6 +24,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -61,33 +62,27 @@ public partial class ViewerWindow : Window
 
         Icon = (App.IsWin10 ? Properties.Resources.app_white_png : Properties.Resources.app_png).ToBitmapSource();
 
-        FontFamily = new FontFamily(TranslationHelper.Get("UI_FontFamily", failsafe: "Segoe UI"));
+        // Apple-like typeface: Helvetica Neue / Helvetica, falling back to Arial then Segoe UI.
+        FontFamily = new FontFamily("Helvetica Neue, Helvetica, Arial, Segoe UI");
 
         SizeChanged += SaveWindowSizeOnSizeChanged;
+
+        // Round the inner content to match the window corners, for every viewer. A geometric
+        // Clip is used (not an OpacityMask) because the mask is ignored by hardware-composited
+        // content such as the video's D3DImage surface, which otherwise kept square corners.
+        contentClip.SizeChanged += (_, _) => UpdateContentClip();
+        contentClip.Loaded += (_, _) => UpdateContentClip();
 
         StateChanged += (_, _) => _ignoreNextWindowSizeChange = true;
 
         windowFrameContainer.PreviewMouseMove += ShowWindowCaptionContainer;
 
-        Topmost = SettingHelper.Get("Topmost", false);
-        buttonTop.Tag = Topmost ? "Top" : "Auto";
+        // Always keep the preview above other windows (the pin button has been removed), so
+        // clicking another file no longer sends the preview to the back.
+        Topmost = true;
+        buttonTop.Tag = "Top";
 
         ShowInTaskbar = SettingHelper.Get("ShowInTaskbar", false);
-
-        Deactivated += (_, _) =>
-        {
-            if (!SettingHelper.Get("CloseOnLostFocus", false))
-                return;
-            if (Pinned)
-                return;
-            // Defer close to ContextIdle so pending Render/Input operations
-            // (e.g. MoveWindow, BringToFront) complete before the window is closed.
-            Dispatcher.BeginInvoke(() =>
-            {
-                if (IsVisible && !Pinned && !IsForegroundOwnedBySelf())
-                    Close();
-            }, DispatcherPriority.ContextIdle);
-        };
 
         buttonTop.Click += (_, _) =>
         {
@@ -98,13 +93,6 @@ public partial class ViewerWindow : Window
 
         buttonPin.Click += (_, _) =>
         {
-            if (SettingHelper.Get("CloseOnLostFocus", false))
-            {
-                Pinned = !Pinned;
-                ViewWindowManager.GetInstance().ForgetCurrentWindow();
-                return;
-            }
-
             if (Pinned)
             {
                 Toast.Information(TranslationHelper.Get("InfoPanel_CantPreventClosing"));
@@ -118,6 +106,11 @@ public partial class ViewerWindow : Window
         {
             Close();
         };
+
+        // New minimal glass toolbar (replaces the old caption bar).
+        tbClose.Click += (_, _) => Close();
+
+        tbFullscreen.Click += (_, _) => ToggleFullscreen();
 
         buttonOpen.Click += (_, _) =>
         {
@@ -189,7 +182,23 @@ public partial class ViewerWindow : Window
 
         WindowHelper.RemoveWindowControls(this);
 
+        // Keep the window rendered as "active" so the acrylic glass doesn't drop to a
+        // solid grey when it loses focus. We have no native title bar, so there is no
+        // visual downside to always appearing active.
+        (PresentationSource.FromVisual(this) as HwndSource)?.AddHook(KeepActiveHook);
+
         ApplyWindowBackgroundEffects();
+    }
+
+    private static IntPtr KeepActiveHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int WM_NCACTIVATE = 0x0086;
+        if (msg == WM_NCACTIVATE)
+        {
+            handled = true;
+            return new IntPtr(1); // TRUE: treat as active
+        }
+        return IntPtr.Zero;
     }
 
     protected override void OnContentRendered(EventArgs e)
@@ -254,6 +263,11 @@ public partial class ViewerWindow : Window
                 break;
 
             case SystembackdropType.Auto:
+                // This fork defaults to macOS-style frosted glass (Acrylic) rather than Mica,
+                // giving a blurred, theme-tinted translucent window. Mica is still reachable
+                // by explicitly setting the WindowBackdrop option to "Mica".
+                goto case SystembackdropType.Acrylic;
+
             case SystembackdropType.Mica:
             default:
                 if (App.IsWin11)
@@ -285,17 +299,20 @@ public partial class ViewerWindow : Window
                 break;
 
             case SystembackdropType.Acrylic:
-                if (App.IsWin11 && Environment.OSVersion.Version >= new Version(10, 0, 22523))
+                if (App.IsWin10 || App.IsWin11)
                 {
-                    WindowChrome.GetWindowChrome(this)?.GlassFrameThickness = new Thickness(1d);
-                    WindowHelper.EnableBackdropAcrylicBlur(this, CurrentTheme == Themes.Dark);
-                    Background = Brushes.Transparent;
-                }
-                else if (App.IsWin10)
-                {
+                    // Use the Win10-style accent acrylic rather than the Win11 DWM backdrop.
+                    // The DWM backdrop falls back to a solid grey when the window is inactive;
+                    // accent acrylic keeps our own (dark, theme-aware) tint instead. Clearing
+                    // the DWM backdrop first restores rounded corners on Windows 11.
                     WindowChrome.GetWindowChrome(this)?.GlassFrameThickness = new Thickness(0d);
-                    WindowHelper.EnableAcrylicBlur(this, GetAcrylicTintColor(), CurrentTheme == Themes.Dark);
+                    WindowHelper.DisableDwmBlur(this);
+                    // Accent acrylic: stable on Win11 (unlike blur-behind, which renders black and
+                    // flickers on move). Blur radius is OS-fixed, so we lean on a thinner tint for
+                    // a glassier, more see-through look.
+                    WindowHelper.EnableAcrylicBlur(this, GetGlassTintColor(), CurrentTheme == Themes.Dark, GetGlassTintOpacity());
                     Background = Brushes.Transparent;
+                    ApplyWindowBevel();
                 }
                 else
                 {
@@ -366,6 +383,53 @@ public partial class ViewerWindow : Window
 
                 break;
         }
+    }
+
+    // Theme-aware frosted-glass tint for the accent acrylic. Darker/less bright than the
+    // old DWM backdrop, and used as the inactive fallback so the window never turns grey.
+    /// <summary>
+    /// Rounds the window ourselves (region rounding via WindowChrome.CornerRadius) using the
+    /// single "WindowOuterRadius" resource, and turns off DWM's ~8px rounding so it doesn't fight
+    /// the larger bevel. The inset image corner follows this value through ConcentricRadiusConverter.
+    /// </summary>
+    private void ApplyWindowBevel()
+    {
+        // Region rounding (WindowChrome.CornerRadius) and an HWND region both fail to clip the
+        // HWND-level acrylic backdrop: the accent blur composites on the full square rectangle, so
+        // a larger radius just leaves square dark glass corners poking past the curve. Fall back to
+        // Windows' smooth DWM rounding (~8px). A larger bevel would need a custom transparent window.
+        var chrome = WindowChrome.GetWindowChrome(this);
+        if (chrome != null)
+            chrome.CornerRadius = new CornerRadius(0d);
+
+        WindowHelper.SetWindowCorner(this, QuickLook.Common.NativeMethods.Dwmapi.WindowCornerStyle.Round);
+    }
+
+    private Color GetGlassTintColor()
+    {
+        var customColor = SettingHelper.Get("WindowBackgroundColor", string.Empty, "QuickLook");
+        if (!string.IsNullOrEmpty(customColor))
+        {
+            try
+            {
+                return ((SolidColorBrush)new BrushConverter().ConvertFromString(customColor)).Color;
+            }
+            catch (Exception ex) when (ex is FormatException || ex is NotSupportedException)
+            {
+                // Ignore invalid color
+            }
+        }
+
+        return CurrentTheme == Themes.Dark
+            ? Color.FromRgb(0x10, 0x10, 0x10)
+            : Color.FromRgb(0xEA, 0xEA, 0xEA);
+    }
+
+    // Lower opacity lets more of the blurred background show through, for a glassier, less
+    // "frosted" look while keeping the dark tint. (Acrylic's blur radius itself is OS-fixed.)
+    private double GetGlassTintOpacity()
+    {
+        return CurrentTheme == Themes.Dark ? 0.28d : 0.30d;
     }
 
     private Color GetAcrylicTintColor()
@@ -442,24 +506,6 @@ public partial class ViewerWindow : Window
             : SystembackdropType.Auto;
     }
 
-    /// <summary>
-    /// Whether the foreground window is this window or a dialog owned by it (e.g. MessageBox, SaveFileDialog).
-    /// </summary>
-    private bool IsForegroundOwnedBySelf()
-    {
-        var self = new WindowInteropHelper(this).Handle;
-        if (self == IntPtr.Zero)
-            return false;
-
-        for (var hwnd = User32.GetForegroundWindow(); hwnd != IntPtr.Zero; hwnd = User32.GetWindow(hwnd, User32.GW_OWNER))
-        {
-            if (hwnd == self)
-                return true;
-        }
-
-        return false;
-    }
-
     private void SaveWindowSizeOnSizeChanged(object sender, SizeChangedEventArgs e)
     {
         // first shown?
@@ -476,12 +522,132 @@ public partial class ViewerWindow : Window
         _customWindowSize = new Size(Width, Height);
     }
 
+    private void UpdateContentClip()
+    {
+        // Keep the inner radius concentric with the window (inner = outer − inset), matching the
+        // 3px inset in contentClip's Margin and the ConcentricRadiusConverter used in XAML.
+        var outer = FindResource("WindowOuterRadius") as double? ?? 8d;
+        // Square, edge-to-edge content in fullscreen; concentric rounded corners otherwise.
+        var r = _isFullscreen ? 0d : Math.Max(0d, outer - 3d);
+
+        var w = contentClip.ActualWidth;
+        var h = contentClip.ActualHeight;
+        if (w <= 0d || h <= 0d)
+        {
+            contentClip.Clip = null;
+            return;
+        }
+
+        contentClip.Clip = new RectangleGeometry(new Rect(0d, 0d, w, h), r, r);
+    }
+
     private void ShowWindowCaptionContainer(object sender, MouseEventArgs e)
     {
         var show = (Storyboard)windowCaptionContainer.FindResource("ShowCaptionContainerStoryboard");
 
         if (windowCaptionContainer.Opacity == 0 || windowCaptionContainer.Opacity == 1)
             show.Begin();
+
+        // In fullscreen the top toolbar (close/fullscreen) auto-fades like the video playbar:
+        // mouse movement reveals it, then it fades out again.
+        if (_isFullscreen)
+            ShowToolBar();
+    }
+
+    /// <summary>
+    /// Applies (or reverts) the fullscreen presentation: a black window backdrop so transparent
+    /// image areas and letterboxing read as black, edge-to-edge content with no insets or inner
+    /// rounding, and an auto-fading top toolbar. Reverting restores the windowed insets, inner
+    /// corner rounding, acrylic background and an always-visible toolbar.
+    /// </summary>
+    private void ApplyFullscreenLayout(bool fullscreen)
+    {
+        if (fullscreen)
+        {
+            _preFullscreenBackground = Background;
+            _preFullscreenBorderThickness = BorderThickness;
+
+            Background = System.Windows.Media.Brushes.Black;
+            BorderThickness = new Thickness(0d);
+            windowFrameContainer.Margin = new Thickness(0d);
+            contentClip.Margin = new Thickness(0d);
+
+            ShowToolBar(); // visible now, then fades out on its own
+        }
+        else
+        {
+            if (_preFullscreenBackground != null)
+                Background = _preFullscreenBackground;
+            BorderThickness = _preFullscreenBorderThickness;
+
+            // Restore the binding that insets the frame by the resize border when not maximized.
+            var marginBinding = new Binding(nameof(WindowState))
+            {
+                Source = this,
+                Converter = (IValueConverter)FindResource("WindowStateMaximizedToThicknessConverter"),
+                ConverterParameter = FindResource("MainWindowResizeThickness"),
+            };
+            windowFrameContainer.SetBinding(MarginProperty, marginBinding);
+
+            // 3px inset on the sides/bottom, 24px on top for the overlay toolbar.
+            contentClip.Margin = new Thickness(3d, 24d, 3d, 3d);
+
+            // Release the fade animation and keep the toolbar permanently visible in windowed mode.
+            toolBar.BeginAnimation(OpacityProperty, null);
+            toolBar.Opacity = 1d;
+        }
+
+        UpdateContentClip();
+    }
+
+    /// <summary>
+    /// Smoothly scales the content from <paramref name="fromScale"/> up/down to 1.0 to give a zoom
+    /// transition when entering or leaving fullscreen. Uses a RenderTransform (GPU-composited) on
+    /// the content rather than animating the native window bounds, which is far smoother.
+    /// </summary>
+    private void AnimateFullscreenZoom(double fromScale)
+    {
+        if (double.IsNaN(fromScale) || double.IsInfinity(fromScale) || fromScale <= 0d
+            || Math.Abs(fromScale - 1d) < 0.02d)
+        {
+            viewerRootContainer.RenderTransform = null;
+            return;
+        }
+
+        var transform = new ScaleTransform(fromScale, fromScale);
+        viewerRootContainer.RenderTransformOrigin = new Point(0.5d, 0.5d);
+        viewerRootContainer.RenderTransform = transform;
+
+        var anim = new DoubleAnimation(fromScale, 1d, new Duration(TimeSpan.FromMilliseconds(220)))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        };
+        // Drop the transform when done so normal layout and hit-testing resume unscaled.
+        anim.Completed += (_, _) => viewerRootContainer.RenderTransform = null;
+
+        transform.BeginAnimation(ScaleTransform.ScaleXProperty, anim);
+        transform.BeginAnimation(ScaleTransform.ScaleYProperty, anim);
+    }
+
+    private void ShowToolBar()
+    {
+        var show = (Storyboard)toolBar.FindResource("ShowToolBarStoryboard");
+
+        if (toolBar.Opacity == 0 || toolBar.Opacity == 1)
+            show.Begin();
+    }
+
+    private void AutoHideToolBar(object sender, EventArgs e)
+    {
+        if (!_isFullscreen)
+            return;
+
+        if (toolBar.IsMouseOver)
+            return;
+
+        var hide = (Storyboard)toolBar.FindResource("HideToolBarStoryboard");
+
+        hide.Begin();
     }
 
     private void AutoHideCaptionContainer(object sender, EventArgs e)

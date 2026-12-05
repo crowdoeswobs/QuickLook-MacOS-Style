@@ -8,6 +8,7 @@
         xmlns:glassLayer="clr-namespace:QuickLook.Controls.GlassLayer"
         xmlns:i="http://schemas.microsoft.com/xaml/behaviors"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:sys="clr-namespace:System;assembly=mscorlib"
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
         xmlns:vio="http://schemas.lepo.co/wpfui/2022/xaml/violeta"
         x:Name="mainWindow"
@@ -34,6 +35,13 @@
             <converters:BooleanToVisibilityCollapsedConverter x:Key="BooleanToVisibilityCollapsedConverter" />
             <converters:BooleanToVisibilityHiddenConverter x:Key="BooleanToVisibilityHiddenConverter" />
             <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+            <converters:ConcentricRadiusConverter x:Key="ConcentricRadiusConverter" />
+            <!--  Single source of truth for the window bevel: the effective outer corner radius
+                  (Windows' smooth DWM rounding is ~8px — a larger radius can't clip the HWND-level
+                  acrylic backdrop, so the square backdrop corners poke out past the curve). The
+                  inset image corner follows via ConcentricRadiusConverter (inner = outer − gap),
+                  so both stay concentric.  -->
+            <sys:Double x:Key="WindowOuterRadius">8</sys:Double>
         </ResourceDictionary>
     </Window.Resources>
     <WindowChrome.WindowChrome>
@@ -50,9 +58,13 @@
     </Window.Style>
     <Grid x:Name="windowFrameContainer" Margin="{Binding ElementName=mainWindow, Path=WindowState, Converter={StaticResource WindowStateMaximizedToThicknessConverter}, ConverterParameter={StaticResource MainWindowResizeThickness}}">
         <Grid x:Name="viewerRootContainer" ZIndex="190">
+            <!--  Top caption bar hidden for the unified "one surface" look. Buttons remain
+                  defined (code-behind references them); the window stays draggable via the
+                  WindowChrome caption region, and Space/Esc close the preview.  -->
             <Grid x:Name="windowCaptionContainer"
                   Height="{StaticResource MainWindowCaptionHeight}"
                   VerticalAlignment="Top"
+                  Visibility="Collapsed"
                   ZIndex="100">
                 <Grid.Style>
                     <Style TargetType="Grid">
@@ -226,15 +238,109 @@
                     </Grid>
                 </DockPanel>
             </Grid>
-            <DockPanel x:Name="containerPanel" ZIndex="80">
-                <Grid Height="{StaticResource MainWindowCaptionHeight}"
-                      DockPanel.Dock="Top"
-                      Visibility="{Binding ContextObject.TitlebarOverlap, ElementName=mainWindow, Converter={StaticResource BooleanToVisibilityCollapsedConverter}}" />
-                <ContentControl x:Name="container"
-                                Content="{Binding ContextObject.ViewerContent, ElementName=mainWindow}"
-                                Foreground="{DynamicResource WindowTextForeground}"
-                                Visibility="{Binding ElementName=mainWindow, Path=ContextObject.IsBusy, Converter={StaticResource BooleanToVisibilityHiddenConverter}}" />
-            </DockPanel>
+            <Grid x:Name="containerPanel" ZIndex="80">
+                <!--  Top toolbar overlay. Pin + bold filename on the left, fullscreen + close on
+                      the right (close rightmost, Windows-style). It overlays the top of the
+                      content (ZIndex above contentClip) so that in fullscreen the image can fill
+                      edge-to-edge while these buttons float over it and auto-fade; in windowed
+                      mode contentClip's top inset keeps the image below the bar.  -->
+                <Grid x:Name="toolBar"
+                      Height="24"
+                      Margin="3,0,3,0"
+                      VerticalAlignment="Top"
+                      Panel.ZIndex="1"
+                      Background="Transparent">
+                    <Grid.Resources>
+                        <Storyboard x:Key="ShowToolBarStoryboard" Completed="AutoHideToolBar">
+                            <DoubleAnimation Storyboard.Target="{Binding Source={x:Reference toolBar}}"
+                                             Storyboard.TargetProperty="Opacity"
+                                             To="1"
+                                             Duration="0:0:0.05" />
+                        </Storyboard>
+                        <Storyboard x:Key="HideToolBarStoryboard">
+                            <DoubleAnimationUsingKeyFrames Storyboard.Target="{Binding Source={x:Reference toolBar}}" Storyboard.TargetProperty="Opacity">
+                                <DoubleAnimationUsingKeyFrames.KeyFrames>
+                                    <LinearDoubleKeyFrame KeyTime="0:0:0" Value="1" />
+                                    <LinearDoubleKeyFrame KeyTime="0:0:1" Value="1" />
+                                    <LinearDoubleKeyFrame KeyTime="0:0:1.05" Value="0" />
+                                </DoubleAnimationUsingKeyFrames.KeyFrames>
+                            </DoubleAnimationUsingKeyFrames>
+                        </Storyboard>
+                        <!--  Borderless toolbar buttons: no hover box. Icons rest at a light grey
+                              and brighten toward white only while the button is pressed.  -->
+                        <Style x:Key="ToolbarButtonStyle" TargetType="Button">
+                            <Setter Property="Width" Value="17" />
+                            <Setter Property="Height" Value="14" />
+                            <!--  The top toolbar overlaps the WindowChrome caption drag region, so
+                                  without this the buttons are treated as the draggable caption and
+                                  never receive clicks.  -->
+                            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+                            <Setter Property="Background" Value="Transparent" />
+                            <Setter Property="BorderThickness" Value="0" />
+                            <Setter Property="Foreground" Value="#9A9A9A" />
+                            <Setter Property="Cursor" Value="Hand" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="{x:Type Button}">
+                                        <Border Background="Transparent">
+                                            <ContentPresenter HorizontalAlignment="Center"
+                                                              VerticalAlignment="Center" />
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                            <Style.Triggers>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter Property="Foreground" Value="#F2F2F2" />
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Resources>
+                    <DockPanel LastChildFill="True">
+                        <Button x:Name="tbClose"
+                                DockPanel.Dock="Right"
+                                Style="{StaticResource ToolbarButtonStyle}"
+                                ToolTip="Close">
+                            <Viewbox Width="10.5" Height="10.5">
+                                <!--  Filled "coin" close icon (supplied cross.svg)  -->
+                                <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      Data="F0 M449.507,3.04C517.802,2.646 598.56,32.184 628.7,49.095C656.986,64.966 657.378,64.199 669.348,72.748C674.407,76.361 683.015,82.046 684.214,82.839C686.751,84.514 692.939,89.67 693.679,90.286C698.646,94.424 704.259,98.197 705.213,98.838C707.094,100.103 714.444,107.053 715.225,107.791C717.632,110.068 717.957,109.588 723.215,114.788C726.236,117.775 726.689,117.234 740.208,130.791C750.642,141.255 784.586,178.901 803.949,214.263C804.964,216.118 804.995,216.071 816.905,237.3C825.776,253.113 843.382,298.035 845.911,310.436C846.194,311.821 849.687,320.986 852.919,337.441C853.182,338.779 854.422,342.997 854.563,343.477C855.312,346.028 860.748,380.874 860.787,381.462C861.884,397.994 862.818,397.855 862.951,414.497C862.988,419.025 864.144,418.92 863.809,444.506C863.789,446.028 863.187,445.978 862.828,463.51C862.812,464.314 862.148,464.219 861.877,473.508C861.575,483.831 853.892,527.774 851.563,535.523C850.874,537.814 847.707,552.162 837.568,581.528C828.495,607.807 797.571,677.66 739.207,736.209C616.584,859.221 448.846,885.653 315.476,847.564C209.472,817.291 106.934,744.423 45.782,622.356C34.106,599.05 14.394,546.94 9.069,508.549C7.999,500.833 7.05,501.025 6.039,487.545C5.84,484.898 4.327,482.221 4.085,470.509C3.95,463.98 3.154,464.117 3.087,457.509C3.059,454.827 -2.773,390.473 17.76,318.597C32.017,268.69 48.142,230.621 86.744,176.653C108.448,146.309 146.299,108.456 176.653,86.744C239.875,41.521 276.326,31.033 315.476,18.436C315.586,18.4 350.796,8.756 370.455,7.042C370.837,7.008 373.015,6.246 373.462,6.216C374.669,6.136 384.924,5.454 388.477,4.432C389.48,4.144 389.541,4.832 401.468,3.23C404.786,2.785 414.684,3.741 419.481,2.441C421.025,2.022 444.757,1.959 446.518,2.444C448.047,2.865 448.006,2.741 449.507,3.04ZM336.192,438.192L296.836,477.5L267.836,506.5L197.192,577.192C195.919,578.482 186.142,588.385 182.724,594.626C146.015,661.665 229.226,724.157 283.288,674.263C285.911,671.842 414.957,542.721 430.806,526.809C432.731,524.876 433.282,524.922 435.194,526.809C508.477,599.105 507.316,600.131 580.669,672.329C625.084,716.044 690.727,681.484 692.101,630.49C692.946,599.133 675.718,584.1 667.164,575.5L529.164,437.5C525.837,433.901 525.114,434.114 525.474,432.491C525.671,431.604 660.878,296.969 672.329,285.331C714.592,242.379 684.112,177.753 632.458,173.97C598.316,171.469 578.244,196.144 578.192,196.192L573.836,200.5L478.836,295.5L437.192,337.192C433.779,340.281 433.897,340.44 433.509,340.526C432.408,340.77 427.62,335.959 427.164,335.5L385.164,293.5L287.808,196.192C284.061,192.507 284.099,192.516 283.761,192.212C223.235,137.716 142.591,213.602 185.899,276.223C192.429,285.666 329.378,420.349 340.143,431.785C342.401,434.183 339.908,434.176 336.192,438.192Z" />
+                            </Viewbox>
+                        </Button>
+                        <Button x:Name="tbFullscreen"
+                                DockPanel.Dock="Right"
+                                Style="{StaticResource ToolbarButtonStyle}"
+                                ToolTip="Fullscreen">
+                            <Viewbox Width="10.5" Height="10.5">
+                                <!--  Filled "coin" fullscreen icon (supplied fullscreen.svg)  -->
+                                <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      Data="F0 M449.507,3.04C517.802,2.646 598.56,32.184 628.7,49.095C656.986,64.966 657.378,64.199 669.348,72.748C674.407,76.361 683.015,82.046 684.214,82.839C686.751,84.514 692.939,89.67 693.679,90.286C698.646,94.424 704.259,98.197 705.213,98.838C707.094,100.103 714.444,107.053 715.225,107.791C717.632,110.068 717.957,109.588 723.215,114.788C726.236,117.775 726.689,117.234 740.208,130.791C750.642,141.255 784.586,178.901 803.949,214.263C804.964,216.118 804.995,216.071 816.905,237.3C825.776,253.113 843.382,298.035 845.911,310.436C846.194,311.821 849.687,320.986 852.919,337.441C853.182,338.779 854.422,342.997 854.563,343.477C855.312,346.028 860.748,380.874 860.787,381.462C861.884,397.994 862.818,397.855 862.951,414.497C862.988,419.025 864.144,418.92 863.809,444.506C863.789,446.028 863.187,445.978 862.828,463.51C862.812,464.314 862.148,464.219 861.877,473.508C861.575,483.831 853.892,527.774 851.563,535.523C850.874,537.814 847.707,552.162 837.568,581.528C828.495,607.807 797.571,677.66 739.207,736.209C616.584,859.221 448.846,885.653 315.476,847.564C209.472,817.291 106.934,744.423 45.782,622.356C34.106,599.05 14.394,546.94 9.069,508.549C7.999,500.833 7.05,501.025 6.039,487.545C5.84,484.898 4.327,482.221 4.085,470.509C3.95,463.98 3.154,464.117 3.087,457.509C3.059,454.827 -2.773,390.473 17.76,318.597C32.017,268.69 48.142,230.621 86.744,176.653C108.448,146.309 146.299,108.456 176.653,86.744C239.875,41.521 276.326,31.033 315.476,18.436C315.586,18.4 350.796,8.756 370.455,7.042C370.837,7.008 373.015,6.246 373.462,6.216C374.669,6.136 384.924,5.454 388.477,4.432C389.48,4.144 389.541,4.832 401.468,3.23C404.786,2.785 414.684,3.741 419.481,2.441C421.025,2.022 444.757,1.959 446.518,2.444C448.047,2.865 448.006,2.741 449.507,3.04ZM568.359,187.409L192.966,187.409L192.966,573.746L568.359,187.409ZM673.204,292.254L297.811,678.591L673.204,678.591L673.204,292.254Z" />
+                            </Viewbox>
+                        </Button>
+                        <TextBlock x:Name="tbTitle"
+                                   Margin="3,0,6,0"
+                                   VerticalAlignment="Center"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource WindowTextForeground}"
+                                   Text="{Binding ContextObject.Title, ElementName=mainWindow}"
+                                   TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                </Grid>
+                <!--  Content: inset a few px on the sides/bottom, with corners rounded (tighter radius
+                      than the window) and kept concentric with the window corners. A geometric Clip
+                      (maintained in code-behind, see UpdateContentClip) rounds the content for EVERY
+                      viewer. An OpacityMask was used before but it does not clip hardware-composited
+                      content such as the video's D3DImage surface, so video kept square corners.  -->
+                <Border x:Name="contentClip"
+                        Margin="3,24,3,3"
+                        CornerRadius="{Binding Source={StaticResource WindowOuterRadius}, Converter={StaticResource ConcentricRadiusConverter}, ConverterParameter=3}">
+                    <ContentControl x:Name="container"
+                                    Content="{Binding ContextObject.ViewerContent, ElementName=mainWindow}"
+                                    Foreground="{DynamicResource WindowTextForeground}"
+                                    Visibility="{Binding ElementName=mainWindow, Path=ContextObject.IsBusy, Converter={StaticResource BooleanToVisibilityHiddenConverter}}" />
+                </Border>
+            </Grid>
         </Grid>
         <Grid x:Name="busyIndicatorLayer"
               Visibility="{Binding ElementName=mainWindow, Path=ContextObject.IsBusy, Converter={StaticResource BooleanToVisibilityConverter}}"

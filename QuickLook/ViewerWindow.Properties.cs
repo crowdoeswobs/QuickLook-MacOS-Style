@@ -44,6 +44,8 @@ public partial class ViewerWindow : INotifyPropertyChanged
     private Rect _preFullscreenBounds;
     private double _preFullscreenCaptionHeight;
     private Thickness _preFullscreenResizeBorderThickness;
+    private System.Windows.Media.Brush _preFullscreenBackground;
+    private Thickness _preFullscreenBorderThickness;
 
     public bool Pinned
     {

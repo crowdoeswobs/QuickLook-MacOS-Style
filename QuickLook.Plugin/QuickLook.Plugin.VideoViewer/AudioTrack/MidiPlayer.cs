@@ -87,21 +87,20 @@ internal class MidiPlayer : IDisposable, INotifyPropertyChanged
             _duration = TimeSpan.FromMilliseconds(metricTimeSpan.TotalMilliseconds);
             var durationString = new TimeTickToShortStringConverter().Convert(_duration.Ticks, typeof(string), null, CultureInfo.InvariantCulture).ToString();
 
-            if (_vp.buttonTime.Content is TextBlock timeText)
+            // MIDI does not drive the mediaElement, so set the time labels directly.
+            _vp.textCurrentTime.Text = "0:00";
+            _vp.textTotalDuration.Text = durationString;
+            _vp.metaDurationValue.Text = durationString;
+            _vp.sliderProgress.IsSelectionRangeEnabled = false;
+            _vp.sliderProgress.SelectionEnd = 0L; // Unbinding
+            _vp.sliderProgress.Value = 0L; // Unbinding
+            _vp.sliderProgress.Maximum = _duration.Ticks; // Unbinding
+            _vp.sliderProgress.SetBinding(Slider.ValueProperty, new Binding(nameof(CurrentTicks)) // Rebinding
             {
-                timeText.Text = "00:00";
-                _vp.metaLength.Text = durationString;
-                _vp.sliderProgress.IsSelectionRangeEnabled = false;
-                _vp.sliderProgress.SelectionEnd = 0L; // Unbinding
-                _vp.sliderProgress.Value = 0L; // Unbinding
-                _vp.sliderProgress.Maximum = _duration.Ticks; // Unbinding
-                _vp.sliderProgress.SetBinding(Slider.ValueProperty, new Binding(nameof(CurrentTicks)) // Rebinding
-                {
-                    Source = this,
-                    Mode = BindingMode.TwoWay,
-                    UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged,
-                });
-            }
+                Source = this,
+                Mode = BindingMode.TwoWay,
+                UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged,
+            });
         }
 
         _vp.buttonPlayPause.Click += (_, _) =>
@@ -153,35 +152,17 @@ internal class MidiPlayer : IDisposable, INotifyPropertyChanged
         {
             _vp?.Dispatcher.Invoke(() =>
             {
-                if ((string)_vp?.buttonTime?.Tag == "Time")
+                if (_playback?.GetCurrentTime(TimeSpanType.Metric) is MetricTimeSpan metricTimeSpan)
                 {
-                    if (_playback?.GetCurrentTime(TimeSpanType.Metric) is MetricTimeSpan metricTimeSpan)
-                    {
-                        var current = TimeSpan.FromMilliseconds(metricTimeSpan.TotalMilliseconds);
-                        var currentString = new TimeTickToShortStringConverter().Convert(current.Ticks, typeof(string), null, CultureInfo.InvariantCulture).ToString();
+                    var current = TimeSpan.FromMilliseconds(metricTimeSpan.TotalMilliseconds);
+                    CurrentTicks = current.Ticks;
 
-                        CurrentTicks = current.Ticks;
+                    var converter = new TimeTickToShortStringConverter();
+                    var currentString = converter.Convert(current.Ticks, typeof(string), null, CultureInfo.InvariantCulture).ToString();
+                    var remainingString = "-" + converter.Convert(_duration.Ticks - current.Ticks, typeof(string), null, CultureInfo.InvariantCulture);
 
-                        if (_vp?.buttonTime?.Content is TextBlock timeText)
-                        {
-                            timeText.Text = currentString;
-                        }
-                    }
-                }
-                else if ((string)_vp?.buttonTime?.Tag == "Length")
-                {
-                    if (_playback?.GetCurrentTime(TimeSpanType.Metric) is MetricTimeSpan metricTimeSpan)
-                    {
-                        var current = TimeSpan.FromMilliseconds(metricTimeSpan.TotalMilliseconds);
-                        var subtractString = new TimeTickToShortStringConverter().Convert(_duration.Ticks - current.Ticks, typeof(string), null, CultureInfo.InvariantCulture).ToString();
-
-                        CurrentTicks = current.Ticks;
-
-                        if (_vp?.buttonTime?.Content is TextBlock timeText)
-                        {
-                            timeText.Text = subtractString;
-                        }
-                    }
+                    if (_vp?.textCurrentTime != null) _vp.textCurrentTime.Text = currentString;
+                    if (_vp?.textRemaining != null) _vp.textRemaining.Text = remainingString;
                 }
             });
         };

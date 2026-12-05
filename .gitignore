@@ -288,6 +288,9 @@ __pycache__/
 /QuickLook.Plugin.PDFViewer/MoonPdfLib
 /GitVersion.cs
 /QuickLook.Installer/C_QuickLookComponents.wxs
+
+# graphify knowledge-graph output (local analysis artifact, any directory)
+graphify-out/
 /Build/*
 !/Build/Assets
 !/Build/AppxManifest.xml

@@ -87,7 +87,7 @@ internal static class WebHandler
             var sizeSvg = metaWeb.GetSize();
 
             if (!sizeSvg.IsEmpty)
-                context.SetPreferredSizeFit(sizeSvg, 0.8d);
+                context.SetPreferredSizeFit(sizeSvg, 0.55d);
             else
                 context.PreferredSize = new Size(800, 600);
 
@@ -135,12 +135,8 @@ internal static class WebHandler
 
             ipWeb.Preview(path);
 
-            var sizeSvg = metaWeb.GetSize();
-
             context.ViewerContent = ipWeb;
-            context.Title = sizeSvg.IsEmpty
-                ? $"{Path.GetFileName(path)}"
-                : $"{sizeSvg.Width}×{sizeSvg.Height}: {Path.GetFileName(path)}";
+            context.Title = Path.GetFileName(path);
 
             context.IsBusy = false;
             return true;

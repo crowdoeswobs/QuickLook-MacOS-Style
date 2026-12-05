@@ -10,46 +10,6 @@
         <Setter Property="Width" Value="32" />
     </Style>
 
-    <Style x:Key="HardwareAccelerationButtonStyle"
-           BasedOn="{StaticResource CaptionButtonBaseStyle}"
-           TargetType="Button">
-        <Setter Property="Width" Value="42" />
-        <Setter Property="Height" Value="22" />
-        <Setter Property="Margin" Value="2,0,0,0" />
-        <Setter Property="Padding" Value="4,0" />
-        <Setter Property="Background" Value="{DynamicResource CardBackground}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="FontSize" Value="11" />
-        <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Foreground" Value="{DynamicResource CaptionButtonIconForeground}" />
-        <Setter Property="HorizontalContentAlignment" Value="Center" />
-        <Setter Property="VerticalContentAlignment" Value="Center" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="{x:Type Button}">
-                    <Border Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
-                            SnapsToDevicePixels="True">
-                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
-                    </Border>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-        <Style.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Background" Value="{DynamicResource CardBackground}" />
-                <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
-            </Trigger>
-            <Trigger Property="IsPressed" Value="True">
-                <Setter Property="Background" Value="{DynamicResource CardBackground}" />
-                <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
-            </Trigger>
-        </Style.Triggers>
-    </Style>
-
     <!--  Postion Slider Control  -->
     <ControlTemplate x:Key="PositionSliderThumbTemplate" TargetType="{x:Type Thumb}">
         <Grid HorizontalAlignment="Center"
@@ -224,5 +184,105 @@
         <Setter Property="SelectionStart" Value="{Binding Path=Minimum, RelativeSource={RelativeSource Self}}" />
         <Setter Property="SelectionEnd" Value="{Binding Path=Value, RelativeSource={RelativeSource Self}}" />
         <Setter Property="Template" Value="{StaticResource CustomSliderTemplate}" />
+    </Style>
+
+    <!--  Borderless media transport button: light glyph that brightens to white on hover/press, no box.  -->
+    <Style x:Key="MediaControlButtonStyle" TargetType="{x:Type Button}">
+        <Setter Property="Width" Value="30" />
+        <Setter Property="Height" Value="30" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="FontFamily" Value="{StaticResource SegoeFluent}" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="Foreground" Value="#C8FFFFFF" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Button}">
+                    <Border Background="Transparent">
+                        <ContentPresenter HorizontalAlignment="Center"
+                                          VerticalAlignment="Center"
+                                          TextElement.FontFamily="{StaticResource SegoeFluent}"
+                                          TextElement.Foreground="{TemplateBinding Foreground}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="#FFFFFFFF" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="Foreground" Value="#FFFFFFFF" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!--  Thick "solid" progress bar with a pill-shaped (capsule) playhead.  -->
+    <ControlTemplate x:Key="PillSliderThumbTemplate" TargetType="{x:Type Thumb}">
+        <!--  No visible playhead (cleaner bar). The thumb stays as a transparent grab
+              area so the track remains click-and-drag seekable.  -->
+        <Border Background="Transparent" />
+    </ControlTemplate>
+    <ControlTemplate x:Key="PillSliderTemplate" TargetType="{x:Type Slider}">
+        <Border x:Name="border"
+                Background="Transparent"
+                SnapsToDevicePixels="True">
+            <Grid VerticalAlignment="Center">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="{TemplateBinding MinHeight}" />
+                </Grid.RowDefinitions>
+                <!--  One continuous grey track behind everything, so there is never a gap.  -->
+                <Rectangle Height="5"
+                           VerticalAlignment="Center"
+                           Fill="#59FFFFFF"
+                           RadiusX="2.5"
+                           RadiusY="2.5" />
+                <!--  White played portion overlaid on the track: a single capsule with a rounded
+                      tip, flush against the grey (it simply overlaps it, no gap).  -->
+                <DockPanel LastChildFill="True"
+                           VerticalAlignment="Center"
+                           IsHitTestVisible="False">
+                    <Border x:Name="PART_SelectionRange"
+                            Height="5"
+                            VerticalAlignment="Center">
+                        <Rectangle Fill="{DynamicResource WindowTextForeground}"
+                                   RadiusX="2.5"
+                                   RadiusY="2.5" />
+                    </Border>
+                    <Border Background="Transparent" />
+                </DockPanel>
+                <!--  Track is not hit-testable: the transparent root border catches clicks across the
+                      full bar, and seeking is handled in code (linear, so the fill lands exactly at
+                      the cursor). The 1px thumb keeps the fill mapping linear (no inset offset).  -->
+                <Track x:Name="PART_Track" IsHitTestVisible="False">
+                    <Track.Thumb>
+                        <Thumb x:Name="Thumb"
+                               Width="1"
+                               Height="9"
+                               VerticalAlignment="Center"
+                               Focusable="False"
+                               OverridesDefaultStyle="True"
+                               Template="{StaticResource PillSliderThumbTemplate}" />
+                    </Track.Thumb>
+                </Track>
+            </Grid>
+        </Border>
+    </ControlTemplate>
+    <Style x:Key="PillPositionSliderStyle" TargetType="{x:Type Slider}">
+        <Setter Property="Stylus.IsPressAndHoldEnabled" Value="false" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="MinHeight" Value="13" />
+        <Setter Property="MaxHeight" Value="13" />
+        <Setter Property="Height" Value="13" />
+        <Setter Property="Minimum" Value="0" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="AutoToolTipPlacement" Value="None" />
+        <Setter Property="IsMoveToPointEnabled" Value="True" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="SelectionStart" Value="0" />
+        <Setter Property="SelectionEnd" Value="{Binding Path=Value, RelativeSource={RelativeSource Self}}" />
+        <Setter Property="Template" Value="{StaticResource PillSliderTemplate}" />
     </Style>
 </ResourceDictionary>

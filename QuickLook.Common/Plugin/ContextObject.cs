@@ -41,6 +41,7 @@ public class ContextObject : INotifyPropertyChanged
     private object _viewerContent;
     private string _colorProfileName = null;
     private bool _isBlocked;
+    private bool _isFullScreen;
 
     /// <summary>
     /// Get the instance of Viewer window.
@@ -208,6 +209,21 @@ public class ContextObject : INotifyPropertyChanged
         set
         {
             _isBlocked = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>
+    /// Whether the preview window is currently in fullscreen mode. Set by the host window when
+    /// toggling fullscreen so viewers can adapt their overlays (e.g. nudge a top-corner control
+    /// clear of the window's floating close/fullscreen buttons once the content fills the top).
+    /// </summary>
+    public bool IsFullScreen
+    {
+        get => _isFullScreen;
+        set
+        {
+            _isFullScreen = value;
             OnPropertyChanged();
         }
     }

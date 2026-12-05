@@ -37,7 +37,6 @@ internal partial class TrayIconManager : IDisposable
     private readonly TrayIconHost _icon;
 
     private readonly TrayMenuItem _itemAutorun = null!;
-    private readonly TrayMenuItem _itemCloseOnLostFocus = null!;
 
     private TrayIconManager()
     {
@@ -60,20 +59,6 @@ internal partial class TrayIconManager : IDisposable
                    Header = TranslationHelper.Get("Icon_CheckUpdate"),
                    Command = new RelayCommand(() => Updater.CheckForUpdates()),
                 },
-                new TrayMenuItem()
-                {
-                    Header = TranslationHelper.Get("Icon_GetPlugin"),
-                    Command = new RelayCommand(() => Process.Start("https://github.com/QL-Win/QuickLook/wiki/Available-Plugins")),
-                },
-                new TrayMenuItem()
-                {
-                    Header = TranslationHelper.Get("Icon_OpenDataFolder"),
-                    Command = new RelayCommand(() => Process.Start(new ProcessStartInfo(SettingHelper.LocalDataPath)
-                    {
-                        UseShellExecute = true,
-                        Verb = "open",
-                    })),
-                },
                 _itemAutorun = new TrayMenuItem()
                 {
                     Header = TranslationHelper.Get("Icon_RunAtStartup"),
@@ -85,15 +70,6 @@ internal partial class TrayIconManager : IDisposable
                             AutoStartupHelper.CreateAutorunShortcut();
                     }),
                     IsEnabled = !App.IsUWP,
-                },
-                _itemCloseOnLostFocus = new TrayMenuItem()
-                {
-                    Header = TranslationHelper.Get("Icon_CloseOnLostFocus"),
-                    Command = new RelayCommand(() =>
-                    {
-                        var current = SettingHelper.Get("CloseOnLostFocus", false);
-                        SettingHelper.Set("CloseOnLostFocus", !current);
-                    }),
                 },
                 new TrayMenuItem()
                 {
@@ -112,7 +88,6 @@ internal partial class TrayIconManager : IDisposable
         _icon.RightDown += (_, _) =>
         {
             _itemAutorun.IsChecked = AutoStartupHelper.IsAutorun();
-            _itemCloseOnLostFocus.IsChecked = SettingHelper.Get("CloseOnLostFocus", false);
         };
     }
 

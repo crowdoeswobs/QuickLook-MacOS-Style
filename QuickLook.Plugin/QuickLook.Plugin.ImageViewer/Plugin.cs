@@ -239,9 +239,16 @@ public sealed partial class Plugin : IViewer, IMoreMenu
         var size = _meta.GetSize();
 
         if (!size.IsEmpty)
-            context.SetPreferredSizeFit(size, 0.8d);
+        {
+            // Shape the window to the image's exact aspect ratio, capped at ~55% of the screen
+            // in its limiting dimension so even a large photo opens as a modest window. Never
+            // scaled up past native, so small art stays small.
+            context.SetPreferredSizeFit(size, 0.55d);
+        }
         else
+        {
             context.PreferredSize = new Size(800, 600);
+        }
 
         context.Theme = (Themes)SettingHelper.Get("LastTheme", 1, "QuickLook.Plugin.ImageViewer");
     }
@@ -257,9 +264,7 @@ public sealed partial class Plugin : IViewer, IMoreMenu
         var size = _meta.GetSize();
 
         context.ViewerContent = _ip;
-        context.Title = size.IsEmpty
-            ? $"{Path.GetFileName(path)}"
-            : $"{size.Width}×{size.Height}: {Path.GetFileName(path)}";
+        context.Title = Path.GetFileName(path);
 
         _ip.ImageUriSource = ImageHelper.FilePathToFileUrl(path);
 

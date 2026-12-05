@@ -33,6 +33,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -47,6 +48,10 @@ namespace QuickLook.Plugin.VideoViewer;
 public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChanged
 {
     private readonly ContextObject _context;
+
+    /// <summary>Exposes the shared context so XAML can bind to it (e.g. IsFullScreen).</summary>
+    public ContextObject Context => _context;
+
     private BitmapSource _coverArt;
     private DispatcherTimer _lyricTimer;
     private LrcLine[] _lyricLines;
@@ -54,19 +59,25 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
 
     private bool _hasVideo;
     private bool _isPlaying;
-    private bool _wasPlaying;
     private bool _shouldLoop;
     private bool _useHardwareAcceleration;
 
     public ViewerPanel(ContextObject context)
     {
+        // Assign the context BEFORE InitializeComponent so XAML bindings that walk through the
+        // Context property (e.g. the volume pill's Margin bound to Context.IsFullScreen) resolve
+        // against a non-null source. If assigned afterwards, the binding sticks on a null Context
+        // and never picks up fullscreen changes.
+        _context = context;
+
         InitializeComponent();
-        LoadAndInsertGlassLayer();
+
+        // The control bar sits on its own dark pill, so the full-width frosted-glass
+        // backdrop (GlassLayer) is not inserted: it rendered as a blurred rectangular
+        // box of the video behind the playbar. See LoadAndInsertGlassLayer().
 
         // apply global theme
         Resources.MergedDictionaries[0].MergedDictionaries.Clear();
-
-        _context = context;
 
         mediaElement.MediaUriPlayer.LAVFilterDirectory =
             IntPtr.Size == 8 ? @"LAVFilters-x64\" : @"LAVFilters-x86\";
@@ -79,37 +90,117 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
         mediaElement.MediaEnded += MediaEnded;
         mediaElement.MediaFailed += MediaFailed;
 
-        ShouldLoop = SettingHelper.Get("ShouldLoop", false, "QuickLook.Plugin.VideoViewer");
+        // Loop always starts OFF for each preview (no longer restored from the saved setting).
+        ShouldLoop = false;
         UseHardwareAcceleration = SettingHelper.Get("UseHardwareAcceleration", false, "QuickLook.Plugin.VideoViewer");
 
         // Apply persisted HW/SW mode to the underlying player if supported.
         HardwareAccelerationModeChanged(UseHardwareAcceleration);
 
-        string translationFile = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "Translations.config");
-        buttonPlayPause.ToolTip = TranslationHelper.Get("BTN_PlayPause", translationFile, failsafe: "Play/Pause");
-        buttonLoop.ToolTip = TranslationHelper.Get("BTN_Loop", translationFile, failsafe: "Loop");
-        buttonHardwareAcceleration.ToolTip = TranslationHelper.Get("BTN_HardwareAcceleration", translationFile, failsafe: "Hardware/Software Decoding");
-        buttonMute.ToolTip = TranslationHelper.Get("BTN_Volume", translationFile, failsafe: "Volume");
-        buttonTime.ToolTip = TranslationHelper.Get("BTN_Time", translationFile, failsafe: "Time Elapsed/Remaining");
+        // Tooltips removed: they rendered as empty boxes (missing glyphs for the localized
+        // strings) and add nothing over the self-explanatory icons.
 
         buttonPlayPause.Click += TogglePlayPause;
         buttonLoop.Click += ToggleShouldLoop;
-        buttonHardwareAcceleration.Click += ToggleHardwareAcceleration;
-        buttonTime.Click += (_, _) => buttonTime.Tag = (string)buttonTime.Tag == "Time" ? "Length" : "Time";
-        buttonMute.Click += (_, _) => volumeSliderLayer.Visibility = Visibility.Visible;
-        volumeSliderLayer.MouseDown += (_, _) => volumeSliderLayer.Visibility = Visibility.Collapsed;
+        buttonSkipBack.Click += (_, _) => SkipBy(-SkipSeconds);
+        buttonSkipForward.Click += (_, _) => SkipBy(SkipSeconds);
+        // Right-side time toggles between total duration and remaining ("t-minus").
+        buttonTotalTime.Click += (_, _) => buttonTotalTime.Tag = (string)buttonTotalTime.Tag == "Length" ? "Remaining" : "Length";
+        buttonMute.Click += (_, _) => ToggleMute();
 
-        sliderProgress.PreviewMouseDown += (_, e) =>
+        // Unified click-and-hold scrubbing for both pill sliders (progress + volume).
+        // These templates make the whole bar clickable but disable WPF's own thumb drag,
+        // so we drive Value from the cursor ourselves. handledEventsToo guarantees our
+        // handler runs even if the Slider's class handler marked the press handled, and
+        // mouse capture keeps the drag alive when the cursor leaves the bar.
+        foreach (var scrubber in new[] { sliderProgress, sliderVolume })
         {
-            _wasPlaying = mediaElement.IsPlaying;
-            mediaElement.Pause();
-        };
-        sliderProgress.PreviewMouseUp += (_, _) =>
-        {
-            if (_wasPlaying) mediaElement.Play();
-        };
+            scrubber.AddHandler(PreviewMouseLeftButtonDownEvent, new MouseButtonEventHandler(Scrubber_MouseLeftButtonDown), handledEventsToo: true);
+            scrubber.AddHandler(PreviewMouseMoveEvent, new MouseEventHandler(Scrubber_MouseMove), handledEventsToo: true);
+            scrubber.AddHandler(PreviewMouseLeftButtonUpEvent, new MouseButtonEventHandler(Scrubber_MouseLeftButtonUp), handledEventsToo: true);
+            scrubber.AddHandler(LostMouseCaptureEvent, new MouseEventHandler(Scrubber_LostMouseCapture), handledEventsToo: true);
+        }
 
         PreviewMouseWheel += (_, e) => ChangeVolume(e.Delta / 120d * 0.04d);
+    }
+
+    // --- Click-and-hold scrubbing (progress + volume) ---------------------------------
+    // Both pill sliders hide the thumb and make the Track non-hit-testable, so WPF's own
+    // thumb drag and move-to-point never run — the whole bar is just a clickable surface.
+    // We drive Value ourselves: a press jumps to the cursor and begins a capture, holding
+    // scrubs live as the cursor moves (even off the bar), and release commits. The slider's
+    // two-way Value binding carries the result on — progress -> MediaPosition (seek),
+    // volume -> LinearVolume. Works whether the media is paused or playing.
+    private Slider _activeScrubSlider;
+    private bool _resumeAfterScrub;
+
+    private void Scrubber_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        var slider = (Slider)sender;
+
+        // Seeking is smoothest against a paused frame; remember the play state so release
+        // can resume it. The volume bar has no such state.
+        if (slider == sliderProgress)
+        {
+            _resumeAfterScrub = mediaElement?.IsPlaying ?? false;
+            mediaElement?.Pause();
+        }
+
+        _activeScrubSlider = slider;
+        slider.CaptureMouse();
+        SetSliderValueFromMouse(slider, e.GetPosition(slider));
+        e.Handled = true;
+    }
+
+    private void Scrubber_MouseMove(object sender, MouseEventArgs e)
+    {
+        var slider = (Slider)sender;
+        if (!ReferenceEquals(_activeScrubSlider, slider) || e.LeftButton != MouseButtonState.Pressed)
+            return;
+
+        SetSliderValueFromMouse(slider, e.GetPosition(slider));
+    }
+
+    private void Scrubber_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        var slider = (Slider)sender;
+        if (!ReferenceEquals(_activeScrubSlider, slider))
+            return;
+
+        SetSliderValueFromMouse(slider, e.GetPosition(slider));
+        slider.ReleaseMouseCapture();
+        _activeScrubSlider = null;
+
+        if (slider == sliderProgress && _resumeAfterScrub)
+            mediaElement?.Play();
+
+        e.Handled = true;
+    }
+
+    // If capture is lost mid-drag (another control grabs it, the window deactivates), end the
+    // scrub cleanly so we never get stuck mid-gesture with the media left paused.
+    private void Scrubber_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (!ReferenceEquals(_activeScrubSlider, sender))
+            return;
+
+        var wasProgress = ReferenceEquals(sender, sliderProgress);
+        _activeScrubSlider = null;
+
+        if (wasProgress && _resumeAfterScrub)
+            mediaElement?.Play();
+    }
+
+    // Map the cursor's X linearly across the slider's full width (the fill is linear and the
+    // thumb is 1px wide, so there is no inset offset) and write it straight to Value.
+    private static void SetSliderValueFromMouse(Slider slider, Point p)
+    {
+        var w = slider.ActualWidth;
+        if (w <= 0d)
+            return;
+
+        var ratio = Math.Max(0d, Math.Min(1d, p.X / w));
+        slider.Value = slider.Minimum + ratio * (slider.Maximum - slider.Minimum);
     }
 
     private partial void LoadAndInsertGlassLayer();
@@ -174,7 +265,7 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
     {
         // old plugin use an int-typed "Volume" config key ranged from 0 to 100. Let's use a new one here.
         SettingHelper.Set("VolumeDouble", LinearVolume, "QuickLook.Plugin.VideoViewer");
-        SettingHelper.Set("ShouldLoop", ShouldLoop, "QuickLook.Plugin.VideoViewer");
+        // Loop is intentionally not persisted — it always defaults to off on the next preview.
         SettingHelper.Set("UseHardwareAcceleration", UseHardwareAcceleration, "QuickLook.Plugin.VideoViewer");
 
         try
@@ -406,6 +497,35 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
         LinearVolume = Math.Max(0d, Math.Min(1d, LinearVolume + delta));
     }
 
+    private const long SkipSeconds = 15L;
+    private double _preMuteVolume = 1d;
+
+    /// <summary>
+    /// Seeks the media forward/backward by the given number of seconds, clamped to [0, duration].
+    /// </summary>
+    private void SkipBy(long seconds)
+    {
+        if (mediaElement == null)
+            return;
+
+        var pos = mediaElement.MediaPosition + seconds * TimeSpan.TicksPerSecond;
+        pos = Math.Max(0L, Math.Min(pos, mediaElement.MediaDuration));
+        mediaElement.MediaPosition = pos;
+    }
+
+    private void ToggleMute()
+    {
+        if (LinearVolume > 0.0001d)
+        {
+            _preMuteVolume = LinearVolume;
+            LinearVolume = 0d;
+        }
+        else
+        {
+            LinearVolume = _preMuteVolume > 0.0001d ? _preMuteVolume : 1d;
+        }
+    }
+
     private void TogglePlayPause(object sender, EventArgs e)
     {
         if (mediaElement.IsPlaying)
@@ -417,13 +537,6 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
     private void ToggleShouldLoop(object sender, EventArgs e)
     {
         ShouldLoop = !ShouldLoop;
-    }
-
-    private void ToggleHardwareAcceleration(object sender, EventArgs e)
-    {
-        UseHardwareAcceleration = !UseHardwareAcceleration;
-        SettingHelper.Set("UseHardwareAcceleration", UseHardwareAcceleration, "QuickLook.Plugin.VideoViewer");
-        HardwareAccelerationModeChanged(UseHardwareAcceleration);
     }
 
     private void HardwareAccelerationModeChanged(bool enable)

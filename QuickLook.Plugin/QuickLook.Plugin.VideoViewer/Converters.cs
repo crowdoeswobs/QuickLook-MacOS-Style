@@ -26,23 +26,59 @@ namespace QuickLook.Plugin.VideoViewer;
 
 public sealed class TimeTickToShortStringConverter : DependencyObject, IValueConverter
 {
+    /// <summary>
+    /// Formats a duration without padding the leading unit: "4:21", "0:07", "1:04:21".
+    /// Minutes keep no leading zero (unless hours are shown); seconds are always two digits.
+    /// </summary>
+    public static string FormatShort(TimeSpan v)
+    {
+        if (v < TimeSpan.Zero)
+            v = TimeSpan.Zero;
+
+        var hours = (int)v.TotalHours;
+        return hours > 0
+            ? $"{hours}:{v.Minutes:D2}:{v.Seconds:D2}"
+            : $"{v.Minutes}:{v.Seconds:D2}";
+    }
+
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
     {
         if (value == null)
-            return "00:00";
+            return "0:00";
 
-        var v = TimeSpan.FromTicks((long)value);
-
-        var s = string.Empty;
-        if (v.Hours > 0)
-            s += $"{v.Hours:D2}:";
-
-        s += $"{v.Minutes:D2}:{v.Seconds:D2}";
-
-        return s;
+        return FormatShort(TimeSpan.FromTicks((long)value));
     }
 
     object IValueConverter.ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        throw new NotImplementedException();
+    }
+}
+
+/// <summary>
+/// Produces the remaining ("t-minus") time from [duration, position], e.g. "-1:30".
+/// </summary>
+public sealed class RemainingTimeConverter : DependencyObject, IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (values == null || values.Length < 2 || values[0] == null || values[1] == null)
+            return "-0:00";
+
+        try
+        {
+            var duration = TimeSpan.FromTicks((long)values[0]);
+            var position = TimeSpan.FromTicks((long)values[1]);
+            var remaining = duration - position;
+            return "-" + TimeTickToShortStringConverter.FormatShort(remaining);
+        }
+        catch
+        {
+            return "-0:00";
+        }
+    }
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture)
     {
         throw new NotImplementedException();
     }
@@ -65,6 +101,55 @@ public sealed class VolumeToIconConverter : DependencyObject, IValueConverter
         }
 
         return Volumes[0];
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        throw new NotImplementedException();
+    }
+}
+
+/// <summary>
+/// Returns half of the incoming width (the control container's width), clamped to a minimum
+/// so the centered playbar never crunches on a small window, and never wider than the container.
+/// ConverterParameter overrides the minimum (defaults to 400).
+/// </summary>
+public sealed class HalfWidthWithMinConverter : DependencyObject, IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (value is double w && !double.IsNaN(w) && w > 0d)
+        {
+            var min = 400d;
+            if (parameter is string s && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var p))
+                min = p;
+
+            var half = Math.Max(min, w * 0.5d);
+            return Math.Min(half, w); // never exceed the container on a tiny window
+        }
+
+        return double.NaN; // Auto width until the container has a real size
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        throw new NotImplementedException();
+    }
+}
+
+/// <summary>
+/// Top-right volume pill margin. In fullscreen the content fills to the very top, so the pill is
+/// pushed down to clear the window's floating close/fullscreen buttons; otherwise it sits at its
+/// normal spot just below the (windowed) toolbar.
+/// </summary>
+public sealed class FullScreenToVolumeMarginConverter : DependencyObject, IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        var fullscreen = value is bool b && b;
+        // Fullscreen: equal top/side padding, large enough to clear the window's close/fullscreen
+        // buttons (so it can't shrink much). Windowed: a small, symmetric gap from the corner.
+        return fullscreen ? new Thickness(0, 28, 28, 0) : new Thickness(0, 12, 12, 0);
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)

@@ -69,12 +69,32 @@ public class ViewWindowManager : IDisposable
         if (!_viewerWindow.IsVisible)
             return;
 
+        // ESC (and other dismiss gestures) from a fullscreen window should restore the
+        // previous windowed state rather than close the preview outright.
+        if (_viewerWindow.IsFullscreen)
+        {
+            _viewerWindow.ToggleFullscreen();
+            return;
+        }
+
         StopFocusMonitor();
         _viewerWindow.Close();
     }
 
     public void TogglePreview(string path = null, string options = null)
     {
+        // If the preview window itself has focus (e.g. the user clicked it and
+        // then pressed Space), treat Space as "close" — macOS Quick Look style —
+        // instead of resolving the current Explorer selection, which is no longer
+        // what the user is looking at. Only applies to the keystroke path, which
+        // carries no explicit path/options (command-line toggles pass a path).
+        if (string.IsNullOrEmpty(path) && string.IsNullOrEmpty(options)
+            && _viewerWindow.IsVisible && WindowHelper.IsForegroundWindowBelongToSelf())
+        {
+            ClosePreview();
+            return;
+        }
+
         if (string.IsNullOrEmpty(path))
             path = NativeMethods.QuickLook.GetCurrentSelection();
 

@@ -30,6 +30,10 @@ namespace QuickLook.Helpers;
 
 internal class Updater
 {
+    // This fork checks its own GitHub repository for releases.
+    private const string ReleasesApi = "https://api.github.com/repos/crowdoeswobs/QuickLook-MacOS-Style/releases";
+    private const string ReleasesPage = "https://github.com/crowdoeswobs/QuickLook-MacOS-Style/releases";
+
     // "silent" indicates whether this check was automatic/background.
     // When "silent" is true, do not open or invoke UI that shows
     // the full markdown release notes. Only show detailed release
@@ -48,11 +52,29 @@ internal class Updater
         {
             try
             {
-                var json = DownloadJson("https://api.github.com/repos/QL-Win/QuickLook/releases/latest");
+                dynamic json;
+                try
+                {
+                    json = DownloadJson(ReleasesApi + "/latest");
+                }
+                catch (WebException we) when ((we.Response as HttpWebResponse)?.StatusCode == HttpStatusCode.NotFound)
+                {
+                    // The repository is reachable but has no published release yet.
+                    // Treat this as "up to date" so the check still confirms it talks
+                    // to the right GitHub page instead of surfacing a scary error.
+                    if (!silent)
+                    {
+                        Application.Current.Dispatcher.Invoke(() =>
+                            TrayIconManager.ShowNotification(string.Empty,
+                                TranslationHelper.Get("Update_NoUpdate")));
+                    }
+                    return;
+                }
 
                 var nVersion = (string)json["tag_name"];
 
-                if (new Version(nVersion) <= Assembly.GetExecutingAssembly().GetName().Version)
+                if (!TryParseVersion(nVersion, out var remoteVersion)
+                    || remoteVersion <= Assembly.GetExecutingAssembly().GetName().Version)
                 {
                     if (!silent)
                     {
@@ -75,7 +97,7 @@ internal class Updater
                         string.Format(TranslationHelper.Get("Update_Found"), nVersion),
                         timeout: 20000,
                         clickEvent: () =>
-                            Process.Start("https://github.com/QL-Win/QuickLook/releases/latest"));
+                            Process.Start(ReleasesPage + "/latest"));
                 });
             }
             catch (Exception e)
@@ -94,7 +116,7 @@ internal class Updater
         {
             try
             {
-                var json = DownloadJson("https://api.github.com/repos/QL-Win/QuickLook/releases");
+                var json = DownloadJson(ReleasesApi);
 
                 var notes = "# A new version of QuickLook is available!\r\n";
 
@@ -122,6 +144,16 @@ internal class Updater
                         string.Format(TranslationHelper.Get("Update_Error"), e.Message)));
             }
         });
+    }
+
+    private static bool TryParseVersion(string tag, out Version version)
+    {
+        version = null;
+        if (string.IsNullOrWhiteSpace(tag))
+            return false;
+
+        // GitHub tags are often prefixed with "v" (e.g. "v4.6.1"); strip it before parsing.
+        return Version.TryParse(tag.Trim().TrimStart('v', 'V'), out version);
     }
 
     private static dynamic DownloadJson(string url)

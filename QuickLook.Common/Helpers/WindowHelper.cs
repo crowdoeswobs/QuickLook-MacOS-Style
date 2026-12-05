@@ -210,6 +210,54 @@ public static class WindowHelper
         Marshal.FreeHGlobal(accentPtr);
     }
 
+    /// <summary>
+    /// Like <see cref="EnableAcrylicBlur"/> but uses the lighter Aero "blur-behind" instead of
+    /// acrylic: a smaller blur radius and no grain, so the window reads as clearer glass.
+    /// Takes a theme-aware tint so it can stay dark and not grey out when inactive.
+    /// </summary>
+    public static void EnableBlurBehind(Window window, Color tintColor, bool isDarkTheme, double tintOpacity = 0.6d)
+    {
+        window.Background = Brushes.Transparent;
+
+        var hwnd = new WindowInteropHelper(window).EnsureHandleSafe();
+
+        if (!window.AllowsTransparency && hwnd != IntPtr.Zero && HwndSource.FromHwnd(hwnd) is HwndSource hwndSource)
+        {
+            hwndSource.CompositionTarget.BackgroundColor = Colors.Transparent;
+        }
+
+        if (Environment.OSVersion.Version >= new Version(10, 0, 22000))
+        {
+            var captionColor = -2;
+            Dwmapi.DwmSetWindowAttribute(hwnd, (uint)Dwmapi.WindowAttribute.CaptionColor, ref captionColor, Marshal.SizeOf(typeof(int)));
+        }
+
+        SetImmersiveDarkMode(hwnd, isDarkTheme);
+
+        var margins = new Dwmapi.Margins(-1, -1, -1, -1);
+        Dwmapi.DwmExtendFrameIntoClientArea(hwnd, ref margins);
+
+        var accent = new AccentPolicy();
+        var accentStructSize = Marshal.SizeOf(accent);
+        accent.AccentState = AccentState.AccentEnableBlurbehind;
+        accent.AccentFlags = 2;
+        accent.GradientColor = ToAbgr(tintColor, tintOpacity);
+
+        var accentPtr = Marshal.AllocHGlobal(accentStructSize);
+        Marshal.StructureToPtr(accent, accentPtr, false);
+
+        var data = new WindowCompositionAttributeData
+        {
+            Attribute = WindowCompositionAttribute.WcaAccentPolicy,
+            SizeOfData = accentStructSize,
+            Data = accentPtr
+        };
+
+        User32.SetWindowCompositionAttribute(hwnd, ref data);
+
+        Marshal.FreeHGlobal(accentPtr);
+    }
+
     public static void EnableAcrylicBlur(Window window, Color tintColor, bool isDarkTheme, double tintOpacity = 0.7d)
     {
         window.Background = Brushes.Transparent;

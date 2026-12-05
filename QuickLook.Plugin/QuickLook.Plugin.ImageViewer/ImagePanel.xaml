@@ -20,7 +20,9 @@
         </ResourceDictionary>
     </UserControl.Resources>
     <Grid>
-        <Rectangle RenderOptions.BitmapScalingMode="NearestNeighbor" Visibility="{Binding BackgroundVisibility, ElementName=imagePanel}">
+        <!--  Checkerboard transparency grid removed for the unified glass look: the window's
+              acrylic backdrop shows through transparent areas of the image instead.  -->
+        <Rectangle RenderOptions.BitmapScalingMode="NearestNeighbor" Visibility="Collapsed">
             <Rectangle.Style>
                 <Style>
                     <Style.Triggers>
@@ -102,7 +104,7 @@
                     Margin="0,0,8,0"
                     Content="&#xE8C8;"
                     Style="{StaticResource CaptionButtonStyle}"
-                    Visibility="{Binding ElementName=imagePanel, Path=CopyIconVisibility}" />
+                    Visibility="Collapsed" />
             <Button x:Name="buttonSaveAs"
                     Width="24"
                     Height="24"
@@ -127,14 +129,14 @@
                     Margin="0,0,8,0"
                     Content="&#xE946;"
                     Style="{StaticResource CaptionButtonStyle}"
-                    Visibility="{Binding ElementName=imagePanel, Path=MetaIconVisibility}" />
+                    Visibility="Collapsed" />
             <Button x:Name="buttonBackgroundColour"
                     Width="24"
                     Height="24"
                     Margin="0,0,8,0"
                     Content="&#xEF1F;"
                     Style="{StaticResource CaptionButtonStyle}"
-                    Visibility="{Binding ElementName=imagePanel, Path=BackgroundVisibility}" />
+                    Visibility="Collapsed" />
         </StackPanel>
         <TextBlock x:Name="textMeta"
                    Margin="0,40,8,0"

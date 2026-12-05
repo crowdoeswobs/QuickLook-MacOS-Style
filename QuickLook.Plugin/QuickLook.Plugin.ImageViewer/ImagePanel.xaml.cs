@@ -426,7 +426,18 @@ public partial class ImagePanel : UserControl, INotifyPropertyChanged, IDisposab
         UpdateZoomToFitFactor();
 
         if (ZoomToFit)
+        {
             DoZoomToFit();
+
+            // A single large size jump (e.g. leaving fullscreen) can fire before the inner
+            // ScrollViewer has re-laid-out, so the fit is computed against the stale (larger)
+            // size and the image keeps its zoomed scale. Re-fit once layout has settled.
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (ZoomToFit)
+                    DoZoomToFit();
+            }), DispatcherPriority.Background);
+        }
     }
 
     private void ViewPanel_ManipulationInertiaStarting(object sender, ManipulationInertiaStartingEventArgs e)
@@ -486,12 +497,43 @@ public partial class ImagePanel : UserControl, INotifyPropertyChanged, IDisposab
             return;
         }
 
-        e.Handled = true;
-
         var delta = _dragInitPos.Value - e.GetPosition(viewPanel);
+
+        // When the image is shown at fit there is nothing to pan, so a drag moves the whole
+        // window instead — letting the user grab the window anywhere on the image, like the
+        // title bar. Only kick in past the system drag threshold so plain clicks and
+        // double-clicks (zoom-to-fit) are unaffected.
+        if (!IsPannable())
+        {
+            if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance)
+                return;
+
+            e.MouseDevice.Capture(null);
+            _dragInitPos = null;
+            e.Handled = true;
+
+            var window = Window.GetWindow(this);
+            // Skip while fullscreen (borderless) or maximized, where moving makes no sense.
+            if (window != null && window.WindowState == WindowState.Normal &&
+                window.WindowStyle != WindowStyle.None)
+            {
+                try { window.DragMove(); }
+                catch { /* DragMove throws if the button was already released */ }
+            }
+            return;
+        }
+
+        e.Handled = true;
 
         viewPanel.ScrollToHorizontalOffset(delta.X);
         viewPanel.ScrollToVerticalOffset(delta.Y);
+    }
+
+    // The image can be panned only when it overflows the viewport (i.e. zoomed in past fit).
+    private bool IsPannable()
+    {
+        return viewPanel.ScrollableWidth > 1d || viewPanel.ScrollableHeight > 1d;
     }
 
     private void ViewPanel_PreviewMouseWheel(object sender, MouseWheelEventArgs e)

@@ -106,7 +106,9 @@ public sealed class Plugin : IViewer
             if (rotation % 180 != 0)
                 windowSize = new Size(windowSize.Height, windowSize.Width);
 
-            context.SetPreferredSizeFit(windowSize, 0.8);
+            // Exact video aspect ratio, capped at ~55% of the screen so even 1080p/4K opens
+            // as a modest window rather than filling the display.
+            context.SetPreferredSizeFit(windowSize, 0.55);
 
             context.TitlebarAutoHide = true;
             context.Theme = Themes.Dark;
