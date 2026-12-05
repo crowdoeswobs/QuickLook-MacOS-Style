@@ -1,4 +1,4 @@
-# run a build for the latest version and upload the artifacts to a "latest" pre-release
+# Build a Release, package the MSI + portable zip, and upload them to the "latest" pre-release.
 
 name: build
 
@@ -10,12 +10,6 @@ on:
   workflow_dispatch:
 
 env:
-  # Path to the solution file relative to the root of the project.
-  SOLUTION_FILE_PATH: ./QuickLook.slnx
-
-  # Configuration type to build.
-  # You can convert this to a build matrix if you need coverage of multiple configuration types.
-  # https://docs.github.com/actions/learn-github-actions/managing-complex-workflows#using-a-build-matrix
   BUILD_CONFIGURATION: Release
 
 permissions:
@@ -29,23 +23,46 @@ jobs:
     - uses: actions/checkout@v4
       with:
         submodules: recursive
+        # Full history + tags: Scripts/update-version.ps1 and rename-msi.ps1 run
+        # `git describe`, and without the version tag AssemblyVersion would become a
+        # commit hash and fail to compile.
         fetch-depth: 0
-        ref: master
 
     - name: Add MSBuild to PATH
       uses: microsoft/setup-msbuild@v3
 
-    - name: Restore NuGet packages
-      working-directory: ${{env.GITHUB_WORKSPACE}}
-      run: msbuild /t:Restore /p:Configuration=${{env.BUILD_CONFIGURATION}} ${{env.SOLUTION_FILE_PATH}}
+    # The installer is a WiX v3.14 .wixproj; the hosted runner has no WiX, so install
+    # it and expose heat.exe. pack-msi.ps1 falls back to this default path when %WIX%
+    # is unset, but we also publish it so the .wixproj's own targets resolve.
+    - name: Install WiX Toolset v3.14
+      shell: pwsh
+      run: |
+        choco install wixtoolset -y --no-progress
+        $wix = "${env:ProgramFiles(x86)}\WiX Toolset v3.14\"
+        if (-not (Test-Path (Join-Path $wix 'bin\heat.exe'))) {
+          throw "WiX install did not produce heat.exe at $wix"
+        }
+        "WIX=$wix" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        (Join-Path $wix 'bin') | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
-    - name: Build
-      working-directory: ${{env.GITHUB_WORKSPACE}}
-      # Add additional options to the MSBuild command line here (like platform or verbosity level).
-      # See https://docs.microsoft.com/visualstudio/msbuild/msbuild-command-line-reference
-      run: msbuild /m /p:BuildInParallel=true /p:Configuration=${{env.BUILD_CONFIGURATION}} ${{env.SOLUTION_FILE_PATH}}
+    # Build the application first (everything except the installer). Building the app
+    # and the .wixproj in one parallel solution build races the installer's harvest
+    # against the still-running app build, so the two are kept sequential — the same
+    # order used for local releases.
+    - name: Build application (Release)
+      shell: pwsh
+      run: .\Scripts\pack-build.ps1
 
-    # upload msi and zip artifacts so the publish job below can download and then update latest release via Linux
+    # Harvest the staged payload, build the MSI, then rename it and make the portable
+    # zip (Scripts/rename-msi.ps1 + pack-zip.ps1, invoked by pack-msi.ps1).
+    - name: Build installer (MSI + portable zip)
+      shell: pwsh
+      run: .\Scripts\pack-msi.ps1
+
+    - name: List produced artifacts
+      shell: pwsh
+      run: Get-ChildItem Build\QuickLook-*.* | Select-Object Name, Length
+
     - uses: actions/upload-artifact@v6
       with:
         name: quicklook-build-files
@@ -54,20 +71,20 @@ jobs:
   publish:
     # don't run in parallel - wait for build to complete first
     needs: build
-    
-    # one of the steps uses container action which is Linux only
+
+    # one of the steps uses a container action which is Linux only
     runs-on: ubuntu-latest
-    
+
     permissions: write-all
-    
+
     # only run this job on push events, not pull_request
     if: github.event_name == 'push'
-    
+
     steps:
     - uses: actions/download-artifact@v6
       with:
         name: quicklook-build-files
-    
+
     - name: Update latest release
       # see https://github.com/pyTooling/Actions/tree/r6/releaser
       uses: pyTooling/Actions/releaser@c58169077d7a6289af1885bb0711eb263a57727d # r6
@@ -76,5 +93,3 @@ jobs:
         rm: true
         token: ${{ secrets.GITHUB_TOKEN }}
         files: QuickLook-*.*
-
-
