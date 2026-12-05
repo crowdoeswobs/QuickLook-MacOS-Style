@@ -74,7 +74,7 @@ internal class Updater
                 var nVersion = (string)json["tag_name"];
 
                 if (!TryParseVersion(nVersion, out var remoteVersion)
-                    || remoteVersion <= Assembly.GetExecutingAssembly().GetName().Version)
+                    || remoteVersion <= GetRunningVersion())
                 {
                     if (!silent)
                     {
@@ -152,8 +152,33 @@ internal class Updater
         if (string.IsNullOrWhiteSpace(tag))
             return false;
 
-        // GitHub tags are often prefixed with "v" (e.g. "v4.6.1"); strip it before parsing.
-        return Version.TryParse(tag.Trim().TrimStart('v', 'V'), out version);
+        var s = tag.Trim();
+
+        // Releases are tagged with the fork version (e.g. "v1.2"), while the running build
+        // reports it as the suffix of its informational version ("4.6.0.0_1.2"). Take the
+        // part after the last underscore so both sides compare on the fork version, not on
+        // QuickLook's (constant) base version.
+        var underscore = s.LastIndexOf('_');
+        if (underscore >= 0)
+            s = s.Substring(underscore + 1);
+
+        // Tags are often prefixed with "v" (e.g. "v1.2"); strip it before parsing.
+        return Version.TryParse(s.TrimStart('v', 'V'), out version);
+    }
+
+    /// <summary>
+    /// The running build's fork version — the part after "_" in its informational version
+    /// (e.g. 1.2 from "4.6.0.0_1.2") — falling back to the plain assembly version if that
+    /// attribute is missing or unparseable.
+    /// </summary>
+    private static Version GetRunningVersion()
+    {
+        var info = Assembly.GetExecutingAssembly()
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+
+        return TryParseVersion(info, out var v)
+            ? v
+            : Assembly.GetExecutingAssembly().GetName().Version;
     }
 
     private static dynamic DownloadJson(string url)

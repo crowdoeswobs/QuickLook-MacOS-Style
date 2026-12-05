@@ -7,7 +7,7 @@
 ### *Instant file previews on Windows, just press <kbd>Space</kbd> — redesigned to feel like macOS.*
 
 <p>
-  <a href="https://github.com/crowdoeswobs/QuickLook-MacOS-Style/releases/tag/latest">
+  <a href="https://github.com/crowdoeswobs/QuickLook-MacOS-Style/releases/latest">
     <img src="https://img.shields.io/badge/Download-Latest_Release-00C853?style=for-the-badge&logo=github&logoColor=white" alt="Download">
   </a>
   <a href="https://github.com/crowdoeswobs/QuickLook-MacOS-Style/actions/workflows/msbuild.yml">
@@ -68,7 +68,7 @@ _Coming soon._
 
 ## 📦 Install
 
-1. Go to the **[latest release](https://github.com/crowdoeswobs/QuickLook-MacOS-Style/releases/tag/latest)**.
+1. Go to the **[latest release](https://github.com/crowdoeswobs/QuickLook-MacOS-Style/releases/latest)**.
 2. Under **Assets**, download one of:
    - **`QuickLook-*.msi`** — the installer (recommended).
    - **`QuickLook-*.zip`** — a portable version that runs without installing.

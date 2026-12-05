@@ -5,6 +5,9 @@ name: build
 on:
   push:
     branches: [ "master" ]
+    # Pushing a version tag (e.g. v1.0, v1.1) cuts a release: the build below runs and
+    # the publish job turns it into a full GitHub release the auto-updater can detect.
+    tags: [ "v*" ]
   pull_request:
     branches: [ "master" ]
   workflow_dispatch:
@@ -72,24 +75,29 @@ jobs:
     # don't run in parallel - wait for build to complete first
     needs: build
 
-    # one of the steps uses a container action which is Linux only
     runs-on: ubuntu-latest
 
-    permissions: write-all
+    permissions:
+      contents: write
 
-    # only run this job on push events, not pull_request
-    if: github.event_name == 'push'
+    # Only publish a release when a version tag was pushed. Plain pushes to master and
+    # pull requests still run the build above as a CI check, but don't create a release.
+    if: github.event_name == 'push' && github.ref_type == 'tag'
 
     steps:
     - uses: actions/download-artifact@v6
       with:
         name: quicklook-build-files
 
-    - name: Update latest release
-      # see https://github.com/pyTooling/Actions/tree/r6/releaser
-      uses: pyTooling/Actions/releaser@c58169077d7a6289af1885bb0711eb263a57727d # r6
+    - name: Publish GitHub release
+      # Creates/updates a full (non-prerelease) release for this tag and attaches the
+      # installer + portable zip. "latest" on GitHub then points here, which is what the
+      # in-app auto-updater checks.
+      uses: softprops/action-gh-release@v2
       with:
-        tag: latest
-        rm: true
-        token: ${{ secrets.GITHUB_TOKEN }}
+        tag_name: ${{ github.ref_name }}
+        name: ${{ github.ref_name }}
+        prerelease: false
+        fail_on_unmatched_files: true
         files: QuickLook-*.*
+        token: ${{ secrets.GITHUB_TOKEN }}
