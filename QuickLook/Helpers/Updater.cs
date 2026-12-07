@@ -88,21 +88,10 @@ internal class Updater
                     return;
                 }
 
-                // A newer version exists. A manual check installs it straight away; a silent
-                // background check surfaces a notification the user clicks to start the same
-                // one-click download-and-install.
-                if (silent)
-                {
-                    Application.Current.Dispatcher.Invoke(() =>
-                        TrayIconManager.ShowNotification(string.Empty,
-                            string.Format(TranslationHelper.Get("Update_Found"), nVersion),
-                            timeout: 20000,
-                            clickEvent: () => DownloadAndInstall(json, nVersion)));
-                }
-                else
-                {
-                    DownloadAndInstall(json, nVersion);
-                }
+                // A newer version exists — install it automatically, whether the check was
+                // manual or a background one. There is no clickable "download" prompt; the
+                // installer's own progress window is the only UI the user sees.
+                DownloadAndInstall(json, nVersion);
             }
             catch (Exception e)
             {
@@ -152,11 +141,6 @@ internal class Updater
                             clickEvent: () => Process.Start(ReleasesPage + "/latest")));
                     return;
                 }
-
-                // Let the user know an update is being applied (reuses the existing string).
-                Application.Current.Dispatcher.Invoke(() =>
-                    TrayIconManager.ShowNotification(string.Empty,
-                        string.Format(TranslationHelper.Get("Update_Found"), nVersion)));
 
                 var msiPath = Path.Combine(Path.GetTempPath(), msiName);
                 using (var web = new WebClientEx(10 * 60 * 1000)
