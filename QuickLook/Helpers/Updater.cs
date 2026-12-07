@@ -34,6 +34,9 @@ internal class Updater
     private const string ReleasesApi = "https://api.github.com/repos/crowdoeswobs/QuickLook-MacOS-Style/releases";
     private const string ReleasesPage = "https://github.com/crowdoeswobs/QuickLook-MacOS-Style/releases";
 
+    // Guards against starting a second download/install while one is already in progress.
+    private static bool _updating;
+
     // "silent" indicates whether this check was automatic/background.
     // When "silent" is true, do not open or invoke UI that shows
     // the full markdown release notes. Only show detailed release
@@ -85,20 +88,21 @@ internal class Updater
                     return;
                 }
 
-                // Only collect and show the detailed markdown release notes
-                // when the update check is explicitly initiated by the user
-                // (i.e. not a silent/automatic background check).
-                if (!silent)
-                    CollectAndShowReleaseNotes();
-
-                Application.Current.Dispatcher.Invoke(() =>
+                // A newer version exists. A manual check installs it straight away; a silent
+                // background check surfaces a notification the user clicks to start the same
+                // one-click download-and-install.
+                if (silent)
                 {
-                    TrayIconManager.ShowNotification(string.Empty,
-                        string.Format(TranslationHelper.Get("Update_Found"), nVersion),
-                        timeout: 20000,
-                        clickEvent: () =>
-                            Process.Start(ReleasesPage + "/latest"));
-                });
+                    Application.Current.Dispatcher.Invoke(() =>
+                        TrayIconManager.ShowNotification(string.Empty,
+                            string.Format(TranslationHelper.Get("Update_Found"), nVersion),
+                            timeout: 20000,
+                            clickEvent: () => DownloadAndInstall(json, nVersion)));
+                }
+                else
+                {
+                    DownloadAndInstall(json, nVersion);
+                }
             }
             catch (Exception e)
             {
@@ -110,40 +114,101 @@ internal class Updater
         });
     }
 
-    private static void CollectAndShowReleaseNotes()
+    /// <summary>
+    /// Downloads the release's .msi installer and runs it. Safe to call from the UI thread:
+    /// the network work runs on a background task. Falls back to opening the releases page if
+    /// the release has no .msi asset or anything fails.
+    /// </summary>
+    private static void DownloadAndInstall(dynamic latestRelease, string nVersion)
     {
+        if (_updating)
+            return;
+        _updating = true;
+
         _ = Task.Run(() =>
         {
             try
             {
-                var json = DownloadJson(ReleasesApi);
-
-                var notes = "# A new version of QuickLook is available!\r\n";
-
-                var count = 0;
-                foreach (var item in json)
+                string msiUrl = null;
+                string msiName = null;
+                foreach (var asset in latestRelease["assets"])
                 {
-                    notes += $"## {item["name"]}\r\n\r\n";
-                    notes += item["body"] + "\r\n\r\n";
-
-                    if (count++ > 10)
+                    var name = (string)asset["name"];
+                    if (name != null && name.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
+                    {
+                        msiUrl = (string)asset["browser_download_url"];
+                        msiName = name;
                         break;
+                    }
                 }
 
-                var changeLogPath = Path.GetTempFileName() + ".md";
-                File.WriteAllText(changeLogPath, notes);
+                // No installer attached — fall back to the download page.
+                if (msiUrl == null)
+                {
+                    _updating = false;
+                    Application.Current.Dispatcher.Invoke(() =>
+                        TrayIconManager.ShowNotification(string.Empty,
+                            string.Format(TranslationHelper.Get("Update_Found"), nVersion),
+                            clickEvent: () => Process.Start(ReleasesPage + "/latest")));
+                    return;
+                }
 
-                PipeServerManager.PostMessage(PipeMessages.Invoke, changeLogPath);
-                PipeServerManager.PostMessage(PipeMessages.Forget);
+                // Let the user know an update is being applied (reuses the existing string).
+                Application.Current.Dispatcher.Invoke(() =>
+                    TrayIconManager.ShowNotification(string.Empty,
+                        string.Format(TranslationHelper.Get("Update_Found"), nVersion)));
+
+                var msiPath = Path.Combine(Path.GetTempPath(), msiName);
+                using (var web = new WebClientEx(10 * 60 * 1000)
+                {
+                    Proxy = WebRequest.DefaultWebProxy,
+                    Credentials = CredentialCache.DefaultCredentials,
+                })
+                {
+                    web.Headers.Add(HttpRequestHeader.UserAgent, "curl/8.20.0");
+                    web.DownloadFile(msiUrl, msiPath);
+                }
+
+                InstallAndRestart(msiPath);
             }
             catch (Exception e)
             {
+                _updating = false;
                 Debug.WriteLine(e.Message);
                 Application.Current.Dispatcher.Invoke(
                     () => TrayIconManager.ShowNotification(string.Empty,
-                        string.Format(TranslationHelper.Get("Update_Error"), e.Message)));
+                        string.Format(TranslationHelper.Get("Update_Error"), e.Message),
+                        clickEvent: () => Process.Start(ReleasesPage + "/latest")));
             }
         });
+    }
+
+    /// <summary>
+    /// Runs the downloaded per-user installer (no UAC) and relaunches QuickLook. QuickLook is
+    /// closed first so its files unlock for the MajorUpgrade, then the freshly installed build
+    /// is started again. The installer shows a progress bar but needs no clicks.
+    /// </summary>
+    private static void InstallAndRestart(string msiPath)
+    {
+        string exe = null;
+        try { exe = Process.GetCurrentProcess().MainModule?.FileName; }
+        catch { /* MainModule can be inaccessible; relaunch is then skipped */ }
+
+        var relaunch = string.IsNullOrEmpty(exe) ? string.Empty : $"& start \"\" \"{exe}\" ";
+
+        // Close any running QuickLook, wait briefly for the file locks to clear, upgrade in
+        // place, then relaunch. This cmd process is detached, so it survives taskkill.
+        var args = $"/c taskkill /im QuickLook.exe /f >nul 2>&1 & ping -n 3 127.0.0.1 >nul "
+                 + $"& msiexec /i \"{msiPath}\" /passive {relaunch}";
+
+        Process.Start(new ProcessStartInfo("cmd.exe", args)
+        {
+            CreateNoWindow = true,
+            UseShellExecute = false,
+            WindowStyle = ProcessWindowStyle.Hidden,
+        });
+
+        Application.Current.Dispatcher.Invoke(() => Application.Current.Shutdown());
     }
 
     private static bool TryParseVersion(string tag, out Version version)
