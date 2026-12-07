@@ -26,7 +26,7 @@ using System.Windows;
 
 namespace QuickLook.Plugin.VideoViewer;
 
-public sealed class Plugin : IViewer
+public sealed class Plugin : IViewer, IFrameNavigable
 {
     private static readonly MediaInfoNative _mediaInfo;
 
@@ -142,5 +142,11 @@ public sealed class Plugin : IViewer
     {
         _vp?.Dispose();
         _vp = null;
+    }
+
+    /// <summary>Steps the video a single frame back (direction &lt; 0) or forward (&gt; 0).</summary>
+    public void StepFrame(int direction)
+    {
+        _vp?.StepFrame(direction);
     }
 }

@@ -482,6 +482,8 @@ public partial class ImagePanel : UserControl, INotifyPropertyChanged, IDisposab
     private void ViewPanel_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
         DoZoomToFit();
+        // Claim the gesture so the window's double-click-to-maximize handler leaves it alone.
+        e.Handled = true;
     }
 
     private void ViewPanel_MouseMove(object sender, MouseEventArgs e)

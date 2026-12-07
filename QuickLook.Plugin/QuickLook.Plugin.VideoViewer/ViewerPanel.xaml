@@ -23,7 +23,9 @@
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Grid MouseLeftButtonDown="Panel_MouseLeftButtonDown">
+    <Grid MouseLeftButtonDown="Panel_MouseLeftButtonDown"
+          MouseLeftButtonUp="Panel_MouseLeftButtonUp"
+          MouseMove="Panel_MouseMove">
         <mediakit:MediaUriElement x:Name="mediaElement" />
         <Grid x:Name="coverArtPersenter"
               Background="Transparent"

@@ -236,6 +236,14 @@ public class ViewWindowManager : IDisposable
         _viewerWindow.ToggleFullscreen();
     }
 
+    public void StepFrame(int direction)
+    {
+        if (!_viewerWindow.IsVisible)
+            return;
+
+        _viewerWindow.StepFrame(direction);
+    }
+
     private void BeginShowNewWindow(string path, IViewer matchedPlugin)
     {
         _viewerWindow.UnloadPlugin();

@@ -68,6 +68,30 @@ public partial class ViewerWindow
 
     internal bool IsFullscreen => _isFullscreen;
 
+    /// <summary>
+    /// Toggles between maximized and normal — the maximize button and double-clicking the
+    /// window both route here. A no-op while fullscreen, or when the content can't be resized
+    /// (matching when the maximize button is shown).
+    /// </summary>
+    internal void ToggleMaximizeRestore()
+    {
+        if (_isFullscreen || !(ContextObject?.CanResize ?? false))
+            return;
+
+        WindowState = WindowState == WindowState.Maximized
+            ? WindowState.Normal
+            : WindowState.Maximized;
+    }
+
+    /// <summary>
+    /// Forwards a frame-step request (',' / '.') to the current viewer if it supports stepping
+    /// (the video viewer). A no-op for viewers that don't implement <see cref="IFrameNavigable"/>.
+    /// </summary>
+    internal void StepFrame(int direction)
+    {
+        (Plugin as IFrameNavigable)?.StepFrame(direction);
+    }
+
     internal void ToggleFullscreen()
     {
         if (_isFullscreen)

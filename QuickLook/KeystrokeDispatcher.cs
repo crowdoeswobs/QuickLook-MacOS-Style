@@ -52,6 +52,7 @@ internal class KeystrokeDispatcher : IDisposable
             Keys.Up, Keys.Down, Keys.Left, Keys.Right,
             Keys.Enter, Keys.Space, Keys.Escape,
             Keys.F5, Keys.F11,
+            Keys.Oemcomma, Keys.OemPeriod,
         ];
     }
 
@@ -158,6 +159,15 @@ internal class KeystrokeDispatcher : IDisposable
 
                 case Keys.F11:
                     PipeServerManager.SendMessage(PipeMessages.Fullscreen);
+                    break;
+
+                // Frame-by-frame stepping, like YouTube: ',' back, '.' forward.
+                case Keys.Oemcomma:
+                    PipeServerManager.SendMessage(PipeMessages.FrameBack);
+                    break;
+
+                case Keys.OemPeriod:
+                    PipeServerManager.SendMessage(PipeMessages.FrameForward);
                     break;
             }
         }

@@ -134,6 +134,12 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
     private Slider _activeScrubSlider;
     private bool _resumeAfterScrub;
 
+    // Where the left button went down on the video surface, for deferred window dragging.
+    private Point? _panelDragStart;
+
+    // One frame, in ticks, derived from the stream's frame rate (for , / . frame stepping).
+    private long _frameTicks;
+
     private void Scrubber_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         var slider = (Slider)sender;
@@ -292,15 +298,53 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
 
     private void Panel_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.LeftButton == MouseButtonState.Pressed)
+        // Let a double-click bubble up to the window (which toggles maximize); starting a
+        // DragMove here on the first click would swallow it.
+        if (e.ClickCount >= 2)
         {
-            var wnd = Window.GetWindow(this);
-            // Do not allow dragging when window is borderless (e.g. fullscreen)
-            if (wnd?.WindowStyle == WindowStyle.None)
-                return;
-
-            wnd?.DragMove();
+            _panelDragStart = null;
+            return;
         }
+
+        if (e.LeftButton != MouseButtonState.Pressed)
+            return;
+
+        var wnd = Window.GetWindow(this);
+        // Do not allow dragging when window is borderless (e.g. fullscreen)
+        if (wnd?.WindowStyle == WindowStyle.None)
+            return;
+
+        // Defer the actual DragMove until the pointer moves past the system drag threshold,
+        // so a plain click or double-click is never captured by the drag's modal loop.
+        _panelDragStart = e.GetPosition(this);
+    }
+
+    private void Panel_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (_panelDragStart == null || e.LeftButton != MouseButtonState.Pressed)
+        {
+            _panelDragStart = null;
+            return;
+        }
+
+        var delta = _panelDragStart.Value - e.GetPosition(this);
+        if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance)
+            return;
+
+        _panelDragStart = null;
+
+        var wnd = Window.GetWindow(this);
+        if (wnd != null && wnd.WindowState == WindowState.Normal && wnd.WindowStyle != WindowStyle.None)
+        {
+            try { wnd.DragMove(); }
+            catch { /* DragMove throws if the button was already released */ }
+        }
+    }
+
+    private void Panel_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        _panelDragStart = null;
     }
 
     public event PropertyChangedEventHandler PropertyChanged;
@@ -513,6 +557,25 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
         mediaElement.MediaPosition = pos;
     }
 
+    /// <summary>
+    /// Steps a single frame backward (direction &lt; 0) or forward (direction &gt; 0), pausing
+    /// first so the frame shows as a still — like YouTube's , and . keys. The step size comes
+    /// from the stream's frame rate; audio-only media (no frames) is ignored.
+    /// </summary>
+    public void StepFrame(int direction)
+    {
+        if (mediaElement == null || !HasVideo || direction == 0)
+            return;
+
+        if (mediaElement.IsPlaying)
+            mediaElement.Pause();
+
+        var step = _frameTicks > 0L ? _frameTicks : TimeSpan.TicksPerSecond / 30L;
+        var pos = mediaElement.MediaPosition + Math.Sign(direction) * step;
+        pos = Math.Max(0L, Math.Min(pos, mediaElement.MediaDuration));
+        mediaElement.MediaPosition = pos;
+    }
+
     private void ToggleMute()
     {
         if (LinearVolume > 0.0001d)
@@ -593,6 +656,10 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
         _ = double.TryParse(info?.Get(StreamKind.Video, 0, "Rotation"), NumberStyles.Float, CultureInfo.InvariantCulture, out var rotation);
         if (Math.Abs(rotation) > 0.1d)
             mediaElement.LayoutTransform = new RotateTransform(rotation, 0.5d, 0.5d);
+
+        // Frame-step size from the stream's frame rate (for , / . stepping). Fall back to 30fps.
+        _ = double.TryParse(info?.Get(StreamKind.Video, 0, "FrameRate"), NumberStyles.Float, CultureInfo.InvariantCulture, out var fps);
+        _frameTicks = fps > 0.1d ? (long)Math.Round(TimeSpan.TicksPerSecond / fps) : TimeSpan.TicksPerSecond / 30L;
 
         mediaElement.Source = new Uri(path);
         // old plugin use an int-typed "Volume" config key ranged from 0 to 100. Let's use a new one here.

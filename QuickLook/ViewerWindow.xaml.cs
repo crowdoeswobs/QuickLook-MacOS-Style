@@ -77,6 +77,12 @@ public partial class ViewerWindow : Window
 
         windowFrameContainer.PreviewMouseMove += ShowWindowCaptionContainer;
 
+        // Double-clicking anywhere on the window (not just the caption strip) toggles
+        // maximize/restore, mirroring the native title-bar double-click. Content with its own
+        // double-click gesture (e.g. image zoom-to-fit) marks the event handled first, so it
+        // is not also maximized.
+        MouseDoubleClick += ViewerWindow_MouseDoubleClick;
+
         // Always keep the preview above other windows (the pin button has been removed), so
         // clicking another file no longer sends the preview to the back.
         Topmost = true;
@@ -125,8 +131,7 @@ public partial class ViewerWindow : Window
             ViewWindowManager.GetInstance().ReloadPreview();
         };
 
-        buttonWindowStatus.Click += (_, _) =>
-            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        buttonWindowStatus.Click += (_, _) => ToggleMaximizeRestore();
 
         buttonShare.Click += (_, _) => ShareHelper.Share(_path, this);
         buttonOpenWith.Click += (_, _) => ShareHelper.Share(_path, this, true);
@@ -165,6 +170,38 @@ public partial class ViewerWindow : Window
         buttonMore.ToolTip = TranslationHelper.Get("MW_More", failsafe: "More");
         moreItemReload.Header = TranslationHelper.Get("MW_Reload");
         moreItemCopyAsPath.Header = TranslationHelper.Get("InfoPanelMoreItem_CopyAsPath");
+    }
+
+    private void ViewerWindow_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left)
+            return;
+
+        // Skip double-clicks on interactive controls (toolbar buttons, the play/volume
+        // sliders, menus) — those have their own behaviour.
+        if (IsInteractiveOrigin(e.OriginalSource as DependencyObject))
+            return;
+
+        ToggleMaximizeRestore();
+        e.Handled = true;
+    }
+
+    private static bool IsInteractiveOrigin(DependencyObject origin)
+    {
+        while (origin != null)
+        {
+            if (origin is System.Windows.Controls.Primitives.ButtonBase
+                || origin is System.Windows.Controls.Primitives.Thumb
+                || origin is System.Windows.Controls.Slider
+                || origin is System.Windows.Controls.MenuItem
+                || origin is System.Windows.Controls.ContextMenu)
+                return true;
+
+            origin = VisualTreeHelper.GetParent(origin)
+                     ?? LogicalTreeHelper.GetParent(origin);
+        }
+
+        return false;
     }
 
     public new void Close()
