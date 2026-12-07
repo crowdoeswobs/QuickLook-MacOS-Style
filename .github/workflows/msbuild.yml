@@ -85,9 +85,28 @@ jobs:
     if: github.event_name == 'push' && github.ref_type == 'tag'
 
     steps:
+    - uses: actions/checkout@v4
+      with:
+        # Full history + tags so the annotated tag's message is available below.
+        fetch-depth: 0
+
     - uses: actions/download-artifact@v6
       with:
         name: quicklook-build-files
+
+    - name: Build release notes from the tag message
+      # The release body is the pushed tag's annotation message (its patch notes), so
+      # cutting a release is still just pushing an annotated v* tag. A lightweight tag
+      # with no message simply yields empty notes.
+      id: notes
+      shell: bash
+      run: |
+        notes="$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME")"
+        {
+          echo 'body<<QLNOTES_EOF'
+          printf '%s\n' "$notes"
+          echo 'QLNOTES_EOF'
+        } >> "$GITHUB_OUTPUT"
 
     - name: Publish GitHub release
       # Creates/updates a full (non-prerelease) release for this tag and attaches the
@@ -97,6 +116,7 @@ jobs:
       with:
         tag_name: ${{ github.ref_name }}
         name: ${{ github.ref_name }}
+        body: ${{ steps.notes.outputs.body }}
         prerelease: false
         fail_on_unmatched_files: true
         files: QuickLook-*.*
