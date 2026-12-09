@@ -681,13 +681,20 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
         var source = mediaElement?.Source?.LocalPath;
         var baseName = string.IsNullOrEmpty(source) ? "frame" : Path.GetFileNameWithoutExtension(source);
 
+        // Derive the current frame number from the playback position and the stream's frame rate
+        // (the same per-frame tick size used by , / . stepping), so the suggested name already
+        // carries the exact frame and needs no manual renaming.
+        var frameNumber = 0L;
+        if (_frameTicks > 0L && mediaElement != null)
+            frameNumber = Math.Max(0L, (long)Math.Round(mediaElement.MediaPosition / (double)_frameTicks));
+
         // PNG only, locked — no other formats are offered.
         var dialog = new SaveFileDialog
         {
             Filter = "PNG Image (*.png)|*.png",
             DefaultExt = ".png",
             AddExtension = true,
-            FileName = $"{baseName}_frame.png",
+            FileName = $"{baseName}_frame_{frameNumber}.png",
         };
 
         if (dialog.ShowDialog() != true)
@@ -723,23 +730,50 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
     }
 
     /// <summary>
-    /// Renders the currently displayed video frame to a bitmap. Capturing the composited WPF visual
-    /// (not the raw decoded frame) means the pixels are already in the display's colour space —
-    /// exactly what is on screen — so the copied/saved frame matches the preview and there is no
-    /// colourspace surprise from the decoder's YUV / limited-range output.
+    /// Renders the current video frame to a bitmap at the video's NATIVE resolution (a 4K clip
+    /// yields a 4K frame), not the on-screen window size. The renderer composites the decoded
+    /// frame to an RGB D3D surface sized to the video and already in the display's colour space;
+    /// capturing that surface gives a full-resolution still that still matches exactly what is on
+    /// screen — no downscaling to the window, and no colourspace surprise from the decoder's
+    /// YUV / limited-range output. Falls back to the on-screen visual if the surface is unavailable.
     /// </summary>
     private BitmapSource CaptureCurrentFrame()
     {
         if (mediaElement == null || !HasVideo)
             return null;
 
-        var w = mediaElement.ActualWidth;
-        var h = mediaElement.ActualHeight;
-        if (w < 1d || h < 1d)
-            return null;
-
         try
         {
+            // Preferred path: the native-resolution GPU surface.
+            var d3dImage = GetRendererD3DImage(mediaElement);
+            if (d3dImage is { PixelWidth: >= 1, PixelHeight: >= 1 })
+            {
+                var nativeW = d3dImage.PixelWidth;
+                var nativeH = d3dImage.PixelHeight;
+
+                var dv = new DrawingVisual();
+                using (var dc = dv.RenderOpen())
+                    dc.DrawImage(d3dImage, new Rect(0d, 0d, nativeW, nativeH));
+
+                var rtb = new RenderTargetBitmap(nativeW, nativeH, 96d, 96d, PixelFormats.Pbgra32);
+                rtb.Render(dv);
+
+                return ApplyRotation(rtb);
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+        }
+
+        // Fallback: render the on-screen visual (display-sized, but still display colour space).
+        try
+        {
+            var w = mediaElement.ActualWidth;
+            var h = mediaElement.ActualHeight;
+            if (w < 1d || h < 1d)
+                return null;
+
             var dpi = VisualTreeHelper.GetDpi(mediaElement);
             var pxW = (int)Math.Round(w * dpi.DpiScaleX);
             var pxH = (int)Math.Round(h * dpi.DpiScaleY);
@@ -748,23 +782,45 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
 
             var rtb = new RenderTargetBitmap(pxW, pxH, 96d * dpi.DpiScaleX, 96d * dpi.DpiScaleY, PixelFormats.Pbgra32);
             rtb.Render(mediaElement);
-
-            BitmapSource result = rtb;
-
-            // The element's rotation (from video metadata) is a LayoutTransform, which
-            // RenderTargetBitmap does not bake in — apply it so the saved frame matches the
-            // on-screen orientation.
-            if (mediaElement.LayoutTransform is RotateTransform rot && Math.Abs(rot.Angle) > 0.1d)
-                result = new TransformedBitmap(rtb, new RotateTransform(rot.Angle));
-
-            result.Freeze();
-            return result;
+            return ApplyRotation(rtb);
         }
         catch (Exception ex)
         {
             Debug.WriteLine(ex);
             return null;
         }
+    }
+
+    /// <summary>
+    /// Re-applies the element's video-metadata rotation (a LayoutTransform, which neither the D3D
+    /// surface nor RenderTargetBitmap bakes in) so the saved frame matches the on-screen orientation,
+    /// then freezes the result for cross-thread / clipboard use.
+    /// </summary>
+    private BitmapSource ApplyRotation(BitmapSource source)
+    {
+        BitmapSource result = source;
+        if (mediaElement?.LayoutTransform is RotateTransform rot && Math.Abs(rot.Angle) > 0.1d)
+            result = new TransformedBitmap(source, new RotateTransform(rot.Angle));
+
+        result.Freeze();
+        return result;
+    }
+
+    /// <summary>
+    /// Fetches WPFMediaKit's internal native-resolution render surface (the D3DImage on its
+    /// D3DRenderer base class) by reflection — the plugin cannot see that non-public member directly.
+    /// Returns null if the member or surface is not present, so the caller can fall back.
+    /// </summary>
+    private static D3DImage GetRendererD3DImage(DependencyObject element)
+    {
+        for (var t = element.GetType(); t != null; t = t.BaseType)
+        {
+            var prop = t.GetProperty("D3DImage",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+            if (prop != null)
+                return prop.GetValue(element) as D3DImage;
+        }
+        return null;
     }
 
     private void HardwareAccelerationModeChanged(bool enable)
