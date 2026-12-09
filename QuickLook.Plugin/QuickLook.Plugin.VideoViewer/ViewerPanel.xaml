@@ -23,9 +23,41 @@
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Grid MouseLeftButtonDown="Panel_MouseLeftButtonDown"
+    <Grid ContextMenuOpening="RootGrid_ContextMenuOpening"
+          MouseLeftButtonDown="Panel_MouseLeftButtonDown"
           MouseLeftButtonUp="Panel_MouseLeftButtonUp"
           MouseMove="Panel_MouseMove">
+        <!--  Right-click menu, video previews only (gated in ContextMenuOpening).  -->
+        <Grid.ContextMenu>
+            <ContextMenu x:Name="videoContextMenu"
+                         Opened="VideoContextMenu_Opened"
+                         Style="{StaticResource VideoContextMenuStyle}">
+                <MenuItem x:Name="menuFullscreen"
+                          Click="MenuFullscreen_Click"
+                          Header="Enter Full Screen"
+                          Style="{StaticResource VideoMenuItemStyle}" />
+                <Separator Style="{StaticResource VideoMenuSeparatorStyle}" />
+                <MenuItem x:Name="menuLoop"
+                          Click="MenuLoop_Click"
+                          Header="Loop"
+                          IsCheckable="True"
+                          Style="{StaticResource VideoMenuItemStyle}" />
+                <MenuItem x:Name="menuMute"
+                          Click="MenuMute_Click"
+                          Header="Mute"
+                          IsCheckable="True"
+                          Style="{StaticResource VideoMenuItemStyle}" />
+                <Separator Style="{StaticResource VideoMenuSeparatorStyle}" />
+                <MenuItem x:Name="menuCopyFrame"
+                          Click="MenuCopyFrame_Click"
+                          Header="Copy Frame to Clipboard"
+                          Style="{StaticResource VideoMenuItemStyle}" />
+                <MenuItem x:Name="menuSaveFrame"
+                          Click="MenuSaveFrame_Click"
+                          Header="Save Frame As…"
+                          Style="{StaticResource VideoMenuItemStyle}" />
+            </ContextMenu>
+        </Grid.ContextMenu>
         <mediakit:MediaUriElement x:Name="mediaElement" />
         <Grid x:Name="coverArtPersenter"
               Background="Transparent"

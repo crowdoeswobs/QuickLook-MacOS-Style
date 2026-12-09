@@ -300,6 +300,44 @@ public static class WindowHelper
         Marshal.FreeHGlobal(accentPtr);
     }
 
+    /// <summary>
+    /// Applies the same accent acrylic blur the main window uses to an arbitrary native window
+    /// handle (e.g. a WPF Popup / ContextMenu host), so a menu can share the window's frosted look.
+    /// The hosted content must paint a transparent background for the blur to show through.
+    /// </summary>
+    public static void EnableAcrylicBlur(nint hwnd, Color tintColor, bool isDarkTheme, double tintOpacity = 0.7d)
+    {
+        if (hwnd == IntPtr.Zero)
+            return;
+
+        if (HwndSource.FromHwnd(hwnd) is HwndSource hwndSource)
+            hwndSource.CompositionTarget.BackgroundColor = Colors.Transparent;
+
+        SetImmersiveDarkMode(hwnd, isDarkTheme);
+
+        var margins = new Dwmapi.Margins(-1, -1, -1, -1);
+        Dwmapi.DwmExtendFrameIntoClientArea(hwnd, ref margins);
+
+        var accent = new AccentPolicy();
+        var accentStructSize = Marshal.SizeOf(accent);
+        accent.AccentState = AccentState.AccentEnableAcrylicblurbehind;
+        accent.GradientColor = ToAbgr(tintColor, tintOpacity);
+
+        var accentPtr = Marshal.AllocHGlobal(accentStructSize);
+        Marshal.StructureToPtr(accent, accentPtr, false);
+
+        var data = new WindowCompositionAttributeData
+        {
+            Attribute = WindowCompositionAttribute.WcaAccentPolicy,
+            SizeOfData = accentStructSize,
+            Data = accentPtr
+        };
+
+        User32.SetWindowCompositionAttribute(hwnd, ref data);
+
+        Marshal.FreeHGlobal(accentPtr);
+    }
+
     public static void DisableDwmBlur(Window window)
     {
         var accent = new AccentPolicy();
@@ -409,6 +447,15 @@ public static class WindowHelper
             return;
 
         var hwnd = new WindowInteropHelper(window).EnsureHandleSafe();
+        int cornerPreference = (int)style;
+        Dwmapi.DwmSetWindowAttribute(hwnd, (uint)Dwmapi.WindowAttribute.WindowCornerPreference, ref cornerPreference, Marshal.SizeOf(typeof(int)));
+    }
+
+    public static void SetWindowCorner(nint hwnd, Dwmapi.WindowCornerStyle style)
+    {
+        if (hwnd == IntPtr.Zero || Environment.OSVersion.Version < new Version(10, 0, 22000))
+            return;
+
         int cornerPreference = (int)style;
         Dwmapi.DwmSetWindowAttribute(hwnd, (uint)Dwmapi.WindowAttribute.WindowCornerPreference, ref cornerPreference, Marshal.SizeOf(typeof(int)));
     }

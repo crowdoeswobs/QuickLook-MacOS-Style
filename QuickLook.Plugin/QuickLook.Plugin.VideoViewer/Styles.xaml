@@ -285,4 +285,112 @@
         <Setter Property="SelectionEnd" Value="{Binding Path=Value, RelativeSource={RelativeSource Self}}" />
         <Setter Property="Template" Value="{StaticResource PillSliderTemplate}" />
     </Style>
+
+    <!--  ============================================================================
+          Right-click menu for the video preview, matched to the main QuickLook window:
+          the window's translucent background (MainWindowBackground), its 8px rounded
+          corners, the same 1px top-light/bottom-dark bevel the control pills use, the
+          window's text colour and UI font, and thin dividers between the groups.
+          ============================================================================  -->
+    <LinearGradientBrush x:Key="VideoMenuBevelBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#38FFFFFF" />
+        <GradientStop Offset="0.5" Color="#0FFFFFFF" />
+        <GradientStop Offset="1" Color="#28000000" />
+    </LinearGradientBrush>
+
+    <!--  HasDropShadow is OFF so the popup is a normal (non-layered) window: the code-behind
+          then gives its HWND the same accent-acrylic blur + rounded corners as the main window,
+          and the background here stays transparent so that blur shows through. No outer margin,
+          so the menu's top-left lands exactly at the cursor.  -->
+    <Style x:Key="VideoContextMenuStyle" TargetType="{x:Type ContextMenu}">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="UseLayoutRounding" Value="True" />
+        <Setter Property="HasDropShadow" Value="False" />
+        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Foreground" Value="{DynamicResource WindowTextForeground}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ContextMenu}">
+                    <Border Background="Transparent"
+                            BorderBrush="{StaticResource VideoMenuBevelBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8">
+                        <StackPanel Margin="0,5"
+                                    IsItemsHost="True"
+                                    KeyboardNavigation.DirectionalNavigation="Cycle" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="VideoMenuItemStyle" TargetType="{x:Type MenuItem}">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Foreground" Value="{DynamicResource WindowTextForeground}" />
+        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Height" Value="28" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type MenuItem}">
+                    <Border x:Name="bg"
+                            Margin="4,1"
+                            Padding="12,0"
+                            Background="Transparent"
+                            CornerRadius="5">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <!--  Label, left-aligned.  -->
+                            <ContentPresenter Grid.Column="0"
+                                              HorizontalAlignment="Left"
+                                              VerticalAlignment="Center"
+                                              ContentSource="Header"
+                                              RecognizesAccessKey="True" />
+                            <!--  Check glyph (Segoe Fluent Icons) on the right for checked items (Loop/Mute).  -->
+                            <TextBlock x:Name="check"
+                                       Grid.Column="1"
+                                       Margin="24,0,0,0"
+                                       VerticalAlignment="Center"
+                                       FontFamily="{StaticResource SegoeFluent}"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource WindowTextForeground}"
+                                       Text="&#xE73E;"
+                                       Visibility="Collapsed" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="bg" Property="Background" Value="{DynamicResource CaptionButtonHoverBackground}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="check" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.4" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="VideoMenuSeparatorStyle" TargetType="{x:Type Separator}">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Margin" Value="10,4" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Separator}">
+                    <Rectangle Height="1"
+                               Fill="{DynamicResource WindowTextForegroundAlternative}"
+                               Opacity="0.25" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 </ResourceDictionary>

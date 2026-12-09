@@ -15,6 +15,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+using Microsoft.Win32;
 using QuickLook.Common.Annotations;
 using QuickLook.Common.Helpers;
 using QuickLook.Common.Plugin;
@@ -35,6 +36,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
@@ -600,6 +602,169 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
     private void ToggleShouldLoop(object sender, EventArgs e)
     {
         ShouldLoop = !ShouldLoop;
+    }
+
+    // --- Right-click context menu (video previews only) --------------------------------
+    private const string Domain = "QuickLook.Plugin.VideoViewer";
+
+    private void RootGrid_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        // The menu is for video previews only; audio / cover-art previews show nothing.
+        if (!HasVideo)
+            e.Handled = true;
+    }
+
+    private void VideoContextMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        // Localized labels, resolved from the plugin's own Translations.config (English fallback).
+        menuLoop.Header = TranslationHelper.Get("BTN_Loop", domain: Domain, failsafe: "Loop");
+        menuMute.Header = TranslationHelper.Get("BTN_Mute", domain: Domain, failsafe: "Mute");
+        menuCopyFrame.Header = TranslationHelper.Get("BTN_CopyFrame", domain: Domain, failsafe: "Copy Frame to Clipboard");
+        menuSaveFrame.Header = TranslationHelper.Get("BTN_SaveFrameAs", domain: Domain, failsafe: "Save Frame As…");
+
+        // The fullscreen entry flips its label with the current window state.
+        var fullscreen = _context?.IsFullScreen ?? false;
+        menuFullscreen.Header = fullscreen
+            ? TranslationHelper.Get("BTN_ExitFullscreen", domain: Domain, failsafe: "Exit Full Screen")
+            : TranslationHelper.Get("BTN_EnterFullscreen", domain: Domain, failsafe: "Enter Full Screen");
+
+        // Reflect live state on the checkable items.
+        menuLoop.IsChecked = ShouldLoop;
+        menuMute.IsChecked = LinearVolume <= 0.0001d;
+
+        // Give the popup the same frosted-glass blur + rounded corners as the main window, so the
+        // menu's translucent background actually blurs the video behind it instead of just tinting.
+        try
+        {
+            if (PresentationSource.FromVisual(videoContextMenu) is HwndSource hwndSource)
+            {
+                var isDark = _context?.Theme == Themes.Dark;
+                var tint = isDark ? Color.FromRgb(0x2B, 0x2B, 0x2B) : Color.FromRgb(0xFA, 0xFA, 0xFA);
+                WindowHelper.EnableAcrylicBlur(hwndSource.Handle, tint, isDark, 0.6d);
+                WindowHelper.SetWindowCorner(hwndSource.Handle, QuickLook.Common.NativeMethods.Dwmapi.WindowCornerStyle.Round);
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+        }
+    }
+
+    private void MenuFullscreen_Click(object sender, RoutedEventArgs e) => ToggleWindowFullscreen();
+
+    private void MenuLoop_Click(object sender, RoutedEventArgs e) => ShouldLoop = !ShouldLoop;
+
+    private void MenuMute_Click(object sender, RoutedEventArgs e) => ToggleMute();
+
+    private void MenuCopyFrame_Click(object sender, RoutedEventArgs e)
+    {
+        var frame = CaptureCurrentFrame();
+        if (frame == null)
+            return;
+
+        try
+        {
+            Clipboard.SetImage(frame);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+        }
+    }
+
+    private void MenuSaveFrame_Click(object sender, RoutedEventArgs e)
+    {
+        var frame = CaptureCurrentFrame();
+        if (frame == null)
+            return;
+
+        var source = mediaElement?.Source?.LocalPath;
+        var baseName = string.IsNullOrEmpty(source) ? "frame" : Path.GetFileNameWithoutExtension(source);
+
+        // PNG only, locked — no other formats are offered.
+        var dialog = new SaveFileDialog
+        {
+            Filter = "PNG Image (*.png)|*.png",
+            DefaultExt = ".png",
+            AddExtension = true,
+            FileName = $"{baseName}_frame.png",
+        };
+
+        if (dialog.ShowDialog() != true)
+            return;
+
+        try
+        {
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(frame));
+            using var stream = new FileStream(dialog.FileName, FileMode.Create, FileAccess.Write);
+            encoder.Save(stream);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+        }
+    }
+
+    /// <summary>
+    /// Toggles the host ViewerWindow's fullscreen. The plugin cannot reference QuickLook, so the
+    /// window's internal ToggleFullscreen() is invoked by reflection. The window keeps
+    /// Context.IsFullScreen in sync, which is what drives the menu's dynamic label.
+    /// </summary>
+    private void ToggleWindowFullscreen()
+    {
+        var wnd = Window.GetWindow(this);
+        if (wnd == null)
+            return;
+
+        var method = wnd.GetType().GetMethod("ToggleFullscreen",
+            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        method?.Invoke(wnd, null);
+    }
+
+    /// <summary>
+    /// Renders the currently displayed video frame to a bitmap. Capturing the composited WPF visual
+    /// (not the raw decoded frame) means the pixels are already in the display's colour space —
+    /// exactly what is on screen — so the copied/saved frame matches the preview and there is no
+    /// colourspace surprise from the decoder's YUV / limited-range output.
+    /// </summary>
+    private BitmapSource CaptureCurrentFrame()
+    {
+        if (mediaElement == null || !HasVideo)
+            return null;
+
+        var w = mediaElement.ActualWidth;
+        var h = mediaElement.ActualHeight;
+        if (w < 1d || h < 1d)
+            return null;
+
+        try
+        {
+            var dpi = VisualTreeHelper.GetDpi(mediaElement);
+            var pxW = (int)Math.Round(w * dpi.DpiScaleX);
+            var pxH = (int)Math.Round(h * dpi.DpiScaleY);
+            if (pxW < 1 || pxH < 1)
+                return null;
+
+            var rtb = new RenderTargetBitmap(pxW, pxH, 96d * dpi.DpiScaleX, 96d * dpi.DpiScaleY, PixelFormats.Pbgra32);
+            rtb.Render(mediaElement);
+
+            BitmapSource result = rtb;
+
+            // The element's rotation (from video metadata) is a LayoutTransform, which
+            // RenderTargetBitmap does not bake in — apply it so the saved frame matches the
+            // on-screen orientation.
+            if (mediaElement.LayoutTransform is RotateTransform rot && Math.Abs(rot.Angle) > 0.1d)
+                result = new TransformedBitmap(rtb, new RotateTransform(rot.Angle));
+
+            result.Freeze();
+            return result;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            return null;
+        }
     }
 
     private void HardwareAccelerationModeChanged(bool enable)
