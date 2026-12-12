@@ -18,6 +18,7 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices.ComTypes;
+using System.Text;
 using QuickLook.Common.Helpers;
 using QuickLook.NativeMethods;
 
@@ -75,5 +76,60 @@ internal static class AutoStartupHelper
             return true;
 
         return File.Exists(StartupFullPath);
+    }
+
+    /// <summary>
+    /// Self-heals the Startup shortcut. When QuickLook is reinstalled or moved to a new location
+    /// (e.g. from "E:\Program Files\QuickLook" to "%LOCALAPPDATA%\Programs\QuickLook"), the old
+    /// Startup shortcut is left pointing at the previous — now missing — executable, so Windows
+    /// silently fails to launch QuickLook at every boot while the setting still shows as enabled
+    /// (IsAutorun only checks that the .lnk file exists). If autostart is enabled but the shortcut
+    /// does not point at the currently running executable, recreate it so it always launches this
+    /// build. Does nothing when autostart is disabled.
+    /// </summary>
+    internal static void RepairAutorunShortcut()
+    {
+        if (App.IsUWP || !IsAutorun())
+            return;
+
+        try
+        {
+            var target = GetAutorunShortcutTarget();
+
+            var pointsAtCurrentExe = !string.IsNullOrEmpty(target)
+                && string.Equals(Path.GetFullPath(target), Path.GetFullPath(App.AppFullPath),
+                    StringComparison.OrdinalIgnoreCase);
+
+            if (!pointsAtCurrentExe)
+                CreateAutorunShortcut();
+        }
+        catch (Exception e)
+        {
+            ProcessHelper.WriteLog(e.ToString());
+        }
+    }
+
+    /// <summary>
+    /// Reads the executable the Startup shortcut points at, or null if it cannot be read.
+    /// </summary>
+    private static string GetAutorunShortcutTarget()
+    {
+        if (!File.Exists(StartupFullPath))
+            return null;
+
+        try
+        {
+            var lnk = (IShellLinkW)new ShellLink();
+            ((IPersistFile)lnk).Load(StartupFullPath, 0 /* STGM_READ */);
+
+            var sb = new StringBuilder(260);
+            lnk.GetPath(sb, sb.Capacity, out _, SLGP_FLAGS.SLGP_RAWPATH);
+            return sb.ToString();
+        }
+        catch (Exception e)
+        {
+            ProcessHelper.WriteLog(e.ToString());
+            return null;
+        }
     }
 }

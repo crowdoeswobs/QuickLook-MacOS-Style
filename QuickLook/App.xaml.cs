@@ -419,6 +419,11 @@ public partial class App : Application
             TrayIconManager.ShowNotification(string.Empty, TranslationHelper.Get("APP_START"));
         if (e.Args.Contains("/first"))
             AutoStartupHelper.CreateAutorunShortcut();
+        else
+            // If autostart is on but its Startup shortcut points at an old/missing location
+            // (e.g. after a reinstall or move), repoint it at this executable so it actually
+            // launches at the next boot instead of silently failing.
+            AutoStartupHelper.RepairAutorunShortcut();
 
         NativeMethods.QuickLook.Init();
 
